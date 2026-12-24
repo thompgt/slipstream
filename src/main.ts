@@ -15,7 +15,7 @@ import { resetCar, stepCar } from './physics/car'
 import { carSetup } from './physics/carSetup'
 import { peakSlipAngle } from './physics/tyre'
 import { createWallQuery } from './track/barriers'
-import { monza } from './track/circuits/monza'
+import { marinaBay } from './track/circuits/marinaBay'
 import { buildTrackIndex } from './track/query'
 import { cameraSetup } from './render/cameraSetup'
 import { createRenderer } from './render/renderer'
@@ -33,7 +33,7 @@ world.cars.push(player)
 // rather than parked on `World`: `core/` imports nothing, so it cannot name a
 // type that lives in `track/`, and passing it here costs one line while keeping
 // the module table honest. See ARCHITECTURE.md.
-const track = monza()
+const track = marinaBay()
 const trackIndex = buildTrackIndex(track)
 const race = createRaceDirector(trackIndex)
 // The barriers stop being scenery. Handed to the physics rather than read off
@@ -158,3 +158,6 @@ window.addEventListener('keydown', (e) => {
 restart()
 
 loop.start()
+
+// For looking at the circuit from a script or the console. Stripped from builds.
+if (import.meta.env.DEV) Object.assign(window, { slipstream: { world, player, track, renderer } })

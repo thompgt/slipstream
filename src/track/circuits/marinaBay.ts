@@ -61,6 +61,9 @@ export const MARINA_BAY_STRAIGHTS: readonly (readonly [from: number, to: number]
 /** Road edge to wall where there is no run-off, m: a kerb's width and a bit. */
 const WALL = 1.9
 
+/** Official lap length, m. */
+const LENGTH = 4927
+
 const between = (at: number, from: number, to: number): boolean =>
   from <= to ? at >= from && at <= to : at >= from || at <= to
 
@@ -87,7 +90,13 @@ function widthAt(at: number): number {
 const lap = survey(MARINA_BAY_SURVEY, { smoothing: 15, spacing: 4 })
 
 /** World position of a real place, for putting the city where it belongs. */
-export const marinaBayPlace = (at: LonLat): { x: number; z: number } => lap.toWorld(at)
+export const marinaBayPlace = (at: LonLat): { x: number; z: number } => {
+  const { x, z } = lap.toWorld(at)
+  // `buildTrack` stretches the smoothed lap back to its official length, so
+  // everything around it has to stretch by the same percent.
+  const scale = LENGTH / lap.length
+  return { x: x * scale, z: z * scale }
+}
 
 export function marinaBay(): TrackData {
   const nodes: TrackNode[] = lap.points.map(({ x, z, distance: at }) => {
@@ -127,5 +136,9 @@ export function marinaBay(): TrackData {
     }
   })
 
-  return buildTrack(nodes, { name: 'Marina Bay', sectorFractions: [0.31, 0.66], targetLength: 4927 })
+  return buildTrack(nodes, {
+    name: 'Marina Bay',
+    sectorFractions: [0.31, 0.66],
+    targetLength: LENGTH,
+  })
 }

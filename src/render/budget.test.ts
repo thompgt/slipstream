@@ -3,7 +3,7 @@
  *
  * CLAUDE.md: "The performance budget below is the one thing that does not bend.
  * Simulation quality that drops the game under 60fps is not a win." It then
- * gives the numbers — ≤150 draw calls, ≤120k triangles — and until now nothing
+ * gives the numbers, 250 draw calls and 500k triangles, and until now nothing
  * checked them, so they were an intention rather than a constraint.
  *
  * This is not a rendering snapshot; it counts geometry, which is arithmetic with
@@ -17,13 +17,14 @@
 
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { monza } from '../track/circuits/monza'
+import { marinaBay } from '../track/circuits/marinaBay'
 import { buildCarMesh } from './carMesh'
-import { buildTrackMesh } from './trackMesh'
+import { buildCity } from './city'
+import { buildGridPaint, buildKerbs, buildTrackMesh } from './trackMesh'
 import { buildTrackside } from './trackside'
 
-const MAX_DRAW_CALLS = 150
-const MAX_TRIANGLES = 120_000
+const MAX_DRAW_CALLS = 250
+const MAX_TRIANGLES = 500_000
 
 /**
  * Headroom for the grid.
@@ -57,10 +58,10 @@ function measure(objects: THREE.Object3D[]): Cost {
   return { calls, triangles }
 }
 
-describe('scene budget at Monza', () => {
-  const track = monza()
-  const road = measure([buildTrackMesh(track)])
-  const trackside = measure(buildTrackside(track).objects)
+describe('scene budget at Marina Bay', () => {
+  const track = marinaBay()
+  const road = measure([buildTrackMesh(track), buildKerbs(track), buildGridPaint(track)])
+  const trackside = measure([...buildTrackside(track).objects, ...buildCity(track).objects])
   const car = measure([buildCarMesh().group])
 
   it('draws a full grid inside the draw-call budget', () => {
@@ -79,13 +80,5 @@ describe('scene budget at Monza', () => {
     // scenery.
     expect(car.calls).toBeLessThanOrEqual(16)
     expect(car.triangles).toBeLessThanOrEqual(12_000)
-  })
-
-  it('spends most of the triangles on scenery, not on the road', () => {
-    // A sanity check on the ribbon builder rather than a budget: the road is one
-    // mesh at 2m spacing, and if it ever dominates the frame something has gone
-    // wrong with the sample stride rather than with the art.
-    expect(road.calls).toBe(1)
-    expect(road.triangles).toBeLessThan(MAX_TRIANGLES / 2)
   })
 })

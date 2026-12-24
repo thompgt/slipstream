@@ -1,77 +1,54 @@
 /**
- * The sky, and the light that comes off it.
+ * The night, and the light that comes off it.
  *
- * A racing game is lit almost entirely by two things: a sun, and the enormous
- * blue dome that bounces light back into everything the sun does not reach. The
- * old rig had a `HemisphereLight` and a flat clear-colour background, which is
- * the same two things — but with the dome invisible. That is most of why the
- * build read as a prototype: with nothing on the horizon, the circuit ended in
- * mid-air, and with no gradient overhead there was nothing for the bodywork to
- * reflect, so carbon and paint came out the same matte grey.
+ * Marina Bay is lit by some 1,600 lamps on trusses, at several times the level of
+ * an ordinary stadium, and everything beyond the fence is nearly black by
+ * comparison. That contrast is the look of the race. It is approximated here by
+ * one white key light standing in for the lamps overhead (it casts the only
+ * shadow), a weak fill, and a small environment map holding rows of lamps, which
+ * is what paint, carbon and a visor actually show at night: not a sky, but a
+ * string of lights running along the bodywork.
  *
- * The dome here is a single inverted sphere with a gradient shader. It is not
- * physically-based sky scattering — that is a lot of maths to arrive at a
- * gradient nobody looks directly at — but it gets the three things right that
- * matter: the horizon is pale and warm, the zenith is deep, and the sun has a
- * bloom around it that tells you where the light is coming from. Fog is set to
- * the horizon colour so the circuit dissolves into the sky rather than being
- * clipped out of it.
- *
- * Time of day is mid-afternoon in early September at Monza: the sun is high
- * enough for short hard shadows, low enough that the bodywork catches a rim of
- * light down one side. CLAUDE.md asks for "a real time of day at a real
- * circuit", and this is that choice made explicit rather than eyeballed per
- * material.
+ * The dome is a gradient. Singapore's sky at 8pm is never black; the city lights
+ * the haze from underneath, so the horizon is a dull orange and the top is navy.
  */
 
 import * as THREE from 'three'
 
-/**
- * Where the sun is, and what colour it is when it gets here.
- *
- * Elevation and azimuth rather than a position vector, because those are the
- * numbers that mean something: change the elevation and you change the time of
- * day, and every shadow in the scene moves correctly with it.
- */
-export const SUN = {
-  /** Degrees above the horizon. */
-  elevation: 38,
-  /** Degrees, clockwise from north. Puts the light over the driver's left. */
-  azimuth: 125,
-  /** Direct sunlight, in the renderer's physical units. */
-  intensity: 3.4,
-  /** ~5200K sunlight after atmospheric warming at this elevation. */
-  colour: 0xfff4e2,
-  /** Bounce from the sky dome and the ground. Never zero, or shadows go black. */
-  ambientIntensity: 0.9,
+export const FLOOD = {
+  /** Degrees above the horizon. High, so shadows are short and under the car. */
+  elevation: 64,
+  azimuth: 118,
+  intensity: 4,
+  /** About 5000K, as broadcast lamps are. */
+  colour: 0xfff6ea,
+  /** Bounce from asphalt and concrete. Never zero, or shadows go black. */
+  fill: 0.9,
+  /** Strength of the lamp reflections. */
+  environment: 0.75,
 } as const
 
 export const SKY = {
-  zenith: 0x2a5c9c,
-  horizon: 0xbcd2e6,
-  /** Ground half of the dome, seen past the end of the terrain. */
-  haze: 0x9fb0bd,
-  sunGlow: 0xfff6e0,
+  zenith: 0x05070f,
+  horizon: 0x2b2430,
+  /** City light on the haze, just above the skyline. */
+  glow: 0x6a4327,
 } as const
 
-/** Unit vector pointing from the origin toward the sun. */
-export function sunDirection(): THREE.Vector3 {
-  const elevation = THREE.MathUtils.degToRad(SUN.elevation)
-  const azimuth = THREE.MathUtils.degToRad(SUN.azimuth)
+/** Unit vector from the scene toward the key light. */
+export function floodDirection(): THREE.Vector3 {
+  const elevation = THREE.MathUtils.degToRad(FLOOD.elevation)
+  const azimuth = THREE.MathUtils.degToRad(FLOOD.azimuth)
   return new THREE.Vector3(
     Math.cos(elevation) * Math.sin(azimuth),
     Math.sin(elevation),
     Math.cos(elevation) * Math.cos(azimuth),
-  ).normalize()
+  )
 }
 
 const VERTEX = /* glsl */ `
   varying vec3 vDirection;
-
   void main() {
-    // World-space direction from the camera to this vertex. The dome is drawn
-    // with depth writing off and follows the camera, so this is all the shader
-    // needs — no position, no scale.
     vDirection = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
@@ -80,53 +57,25 @@ const VERTEX = /* glsl */ `
 const FRAGMENT = /* glsl */ `
   uniform vec3 zenith;
   uniform vec3 horizon;
-  uniform vec3 haze;
-  uniform vec3 sunGlow;
-  uniform vec3 sunDirection;
-
+  uniform vec3 glow;
   varying vec3 vDirection;
-
   void main() {
-    vec3 direction = normalize(vDirection);
-
-    // Above the horizon: pale to deep, biased so most of the visible sky at a
-    // chase-camera pitch is the mid tone rather than the zenith.
-    float height = clamp(direction.y, 0.0, 1.0);
-    vec3 sky = mix(horizon, zenith, pow(height, 0.42));
-
-    // Below it: the haze the terrain fades into. Short ramp, because anything
-    // slower reads as a second sky underneath the first.
-    float below = clamp(-direction.y * 12.0, 0.0, 1.0);
-    sky = mix(sky, haze, below);
-
-    // Two lobes: a tight disc for the sun itself and a wide one for the
-    // scattering around it. Both additive, both clamped by height so the glow
-    // does not leak under the horizon.
-    float toSun = max(dot(direction, sunDirection), 0.0);
-    float bloom = pow(toSun, 8.0) * 0.30 + pow(toSun, 900.0) * 0.9;
-    sky += sunGlow * bloom * (1.0 - below);
-
+    float height = clamp(normalize(vDirection).y, 0.0, 1.0);
+    vec3 sky = mix(horizon, zenith, pow(height, 0.4));
+    sky += glow * exp(-height * 14.0) * 0.55;
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
 
-/**
- * The dome.
- *
- * Radius is arbitrary — it renders with depth test off and is repositioned onto
- * the camera every frame, so it can never clip the far plane and never occludes
- * anything. That is why it does not need to be sized against the circuit.
- */
-export function buildSky(): THREE.Mesh {
+/** The dome. Drawn first, without depth, and moved onto the camera every frame. */
+export function buildSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       zenith: { value: new THREE.Color(SKY.zenith) },
       horizon: { value: new THREE.Color(SKY.horizon) },
-      haze: { value: new THREE.Color(SKY.haze) },
-      sunGlow: { value: new THREE.Color(SKY.sunGlow) },
-      sunDirection: { value: sunDirection() },
+      glow: { value: new THREE.Color(SKY.glow) },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
@@ -134,13 +83,48 @@ export function buildSky(): THREE.Mesh {
     depthWrite: false,
     depthTest: false,
     fog: false,
-    toneMapped: true,
   })
-
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), material)
-  // First thing drawn, and it never occludes: everything else paints over it.
   mesh.renderOrder = -1
   mesh.frustumCulled = false
   mesh.name = 'sky'
   return mesh
+}
+
+/** What shiny things reflect: two rows of lamps over a dark street. */
+export function buildReflections(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const scene = new THREE.Scene()
+  const add = (
+    size: [number, number, number],
+    at: [number, number, number],
+    colour: number,
+    strength: number,
+  ): void => {
+    const material = new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide })
+    material.color.multiplyScalar(strength)
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material)
+    mesh.position.set(...at)
+    scene.add(mesh)
+  }
+
+  add([60, 30, 60], [0, 10, 0], 0x0a0c14, 1)
+  add([60, 0.2, 60], [0, -1.5, 0], 0x3a3c40, 0.7)
+  for (const side of [-1, 1]) {
+    for (let i = -4; i <= 4; i++) add([1.6, 0.25, 0.8], [side * 6, 8.5, i * 6], 0xfff4e4, 26)
+    // The lit wall and boards either side of the road.
+    add([0.2, 1.4, 56], [side * 9, -0.6, 0], 0xb9bcc2, 0.8)
+    // A smear of city behind them.
+    add([0.2, 5, 56], [side * 28, 3, 0], 0xc98a4a, 0.35)
+  }
+
+  const generator = new THREE.PMREMGenerator(renderer)
+  const target = generator.fromScene(scene, 0.015)
+  generator.dispose()
+  scene.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose()
+      ;(object.material as THREE.Material).dispose()
+    }
+  })
+  return target
 }

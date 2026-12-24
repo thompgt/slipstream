@@ -137,7 +137,10 @@ const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number): 
   const t3 = t2 * t
   return (
     0.5 *
-    (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
   )
 }
 
@@ -157,7 +160,9 @@ const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
  */
 export function buildTrack(nodes: TrackNode[], options: TrackOptions): TrackData {
   if (nodes.length < 4) {
-    throw new Error(`A circuit needs at least 4 nodes to spline; "${options.name}" has ${nodes.length}`)
+    throw new Error(
+      `A circuit needs at least 4 nodes to spline; "${options.name}" has ${nodes.length}`,
+    )
   }
 
   // Measure once at the authored scale, then rebuild at the scale that hits the
@@ -181,7 +186,14 @@ export function buildTrack(nodes: TrackNode[], options: TrackOptions): TrackData
 
   // --- pass 1: walk finely and record arc length --------------------------------
   const SUBDIVISIONS = 64
-  const fine: Array<{ x: number; y: number; z: number; segment: number; t: number; distance: number }> = []
+  const fine: Array<{
+    x: number
+    y: number
+    z: number
+    segment: number
+    t: number
+    distance: number
+  }> = []
   let total = 0
 
   for (let segment = 0; segment < count; segment++) {

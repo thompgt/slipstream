@@ -32,10 +32,12 @@ import {
   type CameraRig,
   type CameraView,
 } from './cameras'
-import { buildSky, sunDirection, SKY, SUN } from './sky'
+import { buildCity } from './city'
+import { createGlow } from './glow'
+import { buildReflections, buildSky, floodDirection, FLOOD, SKY } from './sky'
 import { disposeGrain, groundGrain, sharpenGrain } from './surfaceTexture'
-import { buildTrackMesh, trackBounds } from './trackMesh'
-import { buildTrackside } from './trackside'
+import { buildGridPaint, buildKerbs, buildTrackMesh, trackBounds } from './trackMesh'
+import { buildTrackside, disposeAll } from './trackside'
 
 export interface Renderer {
   /** @param alpha 0..1 interpolation between the previous and current physics state. */
@@ -75,28 +77,42 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   const tuning = options.tuning ?? cameraSetup
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  // Cap at 2: retina laptops otherwise render 4x the pixels for little gain, and
-  // Safari's WebGL driver is where the 60fps budget is tightest.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  // Capped at 1.5: the frame is drawn to a multisampled float target and blurred
+  // for the lamps' glow, and past this every extra pixel is paid for three times.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
   renderer.setSize(window.innerWidth, window.innerHeight)
-  // Filmic response instead of clipping to white. Sunlit carbon and a shadowed
-  // sidepod differ by a lot more than the 0..1 a linear pipeline can hold, and
-  // clamping that range is most of what makes untonemapped WebGL look like a
-  // toy — highlights go flat white and the midtones all crowd together.
+  // Filmic response instead of clipping. A lamp and the shadow under a sidepod
+  // differ by far more than 0..1 can hold.
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.95
+  renderer.toneMappingExposure = 1.05
   // One map, not a cascade: the perf budget in CLAUDE.md rules cascades out, and
   // a single box that follows the car buys the thing that actually matters —
   // the car sitting *on* the road rather than hovering over it.
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap
   canvasParent.appendChild(renderer.domElement)
 
   const scene = new THREE.Scene()
-  // Fog is the horizon colour so the far end of the circuit dissolves into the
-  // sky rather than ending against it. Held well back: braking references you
-  // cannot see until 240m out are references you brake too late for.
-  scene.fog = new THREE.Fog(SKY.horizon, track ? 400 : 120, track ? 1500 : 240)
+  // Haze in the colour of the horizon. Held well back: the skyline has to show
+  // through it.
+  scene.fog = new THREE.Fog(SKY.horizon, track ? 500 : 120, track ? 4200 : 240)
+  const reflections = buildReflections(renderer)
+  scene.environment = reflections.texture
+  scene.environmentIntensity = FLOOD.environment
+
+  /**
+   * Where the simulation's axes become the renderer's.
+   *
+   * The simulation is x right, y up, z forward, which is left-handed. Three.js is
+   * right-handed, so drawing those numbers as they are shows a mirror image: every
+   * right-hander turns left, and the player's right key steers left. One mirror
+   * here fixes all of it. Three.js notices the negative scale and flips its face
+   * culling to match. The camera is not under this group, so its position is
+   * negated in x by hand in `draw`.
+   */
+  const stage = new THREE.Group()
+  stage.scale.x = -1
+  scene.add(stage)
 
   // The far plane has to sit beyond the fog, or the circuit is clipped away
   // while still visible — a hard edge sweeping down the main straight.
@@ -104,19 +120,16 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     tuning.baseFov,
     window.innerWidth / window.innerHeight,
     0.1,
-    track ? 2600 : 600,
+    track ? 4500 : 600,
   )
 
   const sky = buildSky()
   scene.add(sky)
 
-  // Sky bounce and ground bounce. Low, because it is fill: at the intensity the
-  // old rig used it washed out the sun entirely and every surface faced the
-  // same way, which is why nothing had a lit side and a dark side.
-  scene.add(new THREE.HemisphereLight(SKY.horizon, 0x4a4232, SUN.ambientIntensity))
+  scene.add(new THREE.HemisphereLight(0x9fb0cc, 0x4a4640, FLOOD.fill))
 
-  const sun = new THREE.DirectionalLight(SUN.colour, SUN.intensity)
-  const sunOffset = sunDirection().multiplyScalar(120)
+  const sun = new THREE.DirectionalLight(FLOOD.colour, FLOOD.intensity)
+  const sunOffset = floodDirection().multiplyScalar(120)
   sun.position.copy(sunOffset)
   sun.castShadow = true
   sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
@@ -131,8 +144,8 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   // detaches the shadow from the tyres.
   sun.shadow.bias = -0.0002
   sun.shadow.normalBias = 0.03
-  scene.add(sun)
-  scene.add(sun.target)
+  stage.add(sun)
+  stage.add(sun.target)
 
   // Terrain: a plane that covers the whole circuit when there is one, or a
   // moving patch under the car when there is not.
@@ -142,12 +155,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       bounds ? bounds.size : GRID_SIZE * 3,
       bounds ? bounds.size : GRID_SIZE * 3,
     ),
-    // Real albedo, not a swatch: dry late-summer grass sits around 0.14-0.18
-    // reflectance, which is this — much darker than it looks written down, and
-    // the reason the old 0x23331d read as painted cardboard once the sun landed
-    // on it.
+    // Paving and verges beyond the fence, where the floodlights do not reach.
     new THREE.MeshStandardMaterial({
-      color: track ? 0x4a5535 : 0x1c2129,
+      color: track ? 0x14171a : 0x1c2129,
       // The same grain as the road, tiled far coarser: this plane is hundreds of
       // metres across, and at the road's tile size it would be a shimmer rather
       // than a surface.
@@ -160,18 +170,18 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   ground.position.y = -0.15
   if (bounds) ground.position.set(bounds.centreX, -0.15, bounds.centreZ)
   ground.receiveShadow = true
-  scene.add(ground)
+  stage.add(ground)
 
   const grid = new THREE.GridHelper(GRID_SIZE, GRID_DIVISIONS, 0x35414f, 0x252d38)
   grid.position.y = 0.01
   // The kerbs and the white lines are the reference now, and a grid over the
   // top of them reads as a debug overlay nobody asked for.
-  if (!track) scene.add(grid)
+  if (!track) stage.add(grid)
 
   const trackMesh = track ? buildTrackMesh(track) : null
-  if (trackMesh) {
-    trackMesh.receiveShadow = true
-    scene.add(trackMesh)
+  if (track && trackMesh) {
+    trackMesh.add(buildKerbs(track), buildGridPaint(track))
+    stage.add(trackMesh)
   }
 
   // After the surfaces exist, and only here: the anisotropy limit is a driver
@@ -179,11 +189,11 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   // one of them being handed a renderer.
   if (track) sharpenGrain(renderer)
 
-  // Barriers, boards, tyre stacks, the treeline and a grandstand. Only with a
-  // circuit: the grid fallback is for looking at the car, and furniture around
-  // an empty plane would be furniture around nothing.
-  const trackside = track ? buildTrackside(track) : null
-  if (trackside) for (const object of trackside.objects) scene.add(object)
+  // Walls, lamps and the city. Only with a circuit: furniture around an empty
+  // plane would be furniture around nothing.
+  const city = track ? buildCity(track) : null
+  const trackside = track ? buildTrackside(track, (x, z) => !city?.isTaken(x, z)) : null
+  for (const object of [...(trackside?.objects ?? []), ...(city?.objects ?? [])]) stage.add(object)
 
   const carMesh = buildCarMesh()
   const car = carMesh.group
@@ -196,7 +206,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       object.receiveShadow = true
     }
   })
-  scene.add(car)
+  stage.add(car)
+
+  const glow = createGlow(renderer, scene, camera)
 
   // Camera state, render-side only. Starts behind the car's spawn pose.
   const cameraTarget = new THREE.Vector3()
@@ -227,6 +239,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     camera.aspect = window.innerWidth / window.innerHeight
     camera.updateProjectionMatrix()
     renderer.setSize(window.innerWidth, window.innerHeight)
+    glow.resize()
   }
 
   return {
@@ -296,6 +309,10 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         cameraPose(rig, carPose, cameraTarget, lookTarget)
         // Set before `lookAt`, which reads it to build the view matrix.
         cameraUp(rig, carPose, camera.up)
+        // Out of the simulation's axes and into the renderer's. See `stage`.
+        cameraTarget.x *= -1
+        lookTarget.x *= -1
+        camera.up.x *= -1
 
         const speed = Math.hypot(player.velocity.x, player.velocity.z)
 
@@ -343,7 +360,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       // this frame, or the sky lags the view by one frame at the horizon.
       sky.position.copy(camera.position)
 
-      renderer.render(scene, camera)
+      glow.render()
     },
     resize,
     cycleView() {
@@ -357,17 +374,17 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     dispose() {
       // The circuit is the one large allocation here — a few megabytes of
       // buffers that the GPU keeps until it is told otherwise.
-      if (trackMesh) {
-        trackMesh.geometry.dispose()
-        ;(trackMesh.material as THREE.Material).dispose()
-      }
+      if (trackMesh) disposeAll([trackMesh])
       ground.geometry.dispose()
       ;(ground.material as THREE.Material).dispose()
       disposeGrain()
       sky.geometry.dispose()
-      ;(sky.material as THREE.Material).dispose()
+      sky.material.dispose()
       carMesh.dispose()
       trackside?.dispose()
+      city?.dispose()
+      reflections.dispose()
+      glow.dispose()
       renderer.dispose()
       renderer.domElement.remove()
     },

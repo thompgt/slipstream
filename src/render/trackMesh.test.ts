@@ -11,7 +11,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { buildTrack, type TrackNode } from '../track/spline'
-import { buildTrackMesh, trackBounds } from './trackMesh'
+import type * as THREE from 'three'
+import { BANDS, buildTrackMesh, trackBounds, VERTICES_PER_SAMPLE } from './trackMesh'
 
 const RADIUS = 120
 const WIDTH = 7
@@ -23,9 +24,12 @@ const circle = (nodes = 24): TrackNode[] =>
   })
 
 const track = buildTrack(circle(), { name: 'circle', spacing: 4 })
-const mesh = buildTrackMesh(track)
+const chunks = buildTrackMesh(track).children as THREE.Mesh[]
+const mesh = chunks[0]!
+// Every chunk shares one vertex buffer; only the index ranges differ.
 const position = mesh.geometry.getAttribute('position')
-const index = mesh.geometry.getIndex()!
+const triangles = chunks.flatMap((chunk) => Array.from(chunk.geometry.getIndex()!.array))
+const index = { count: triangles.length, getX: (i: number) => triangles[i]! }
 
 describe('buildTrackMesh', () => {
   it('closes the ribbon back onto itself', () => {
@@ -35,14 +39,14 @@ describe('buildTrackMesh', () => {
     // segment ends on a duplicate of row zero rather than on row zero itself —
     // same place, different distance along the lap, which is what keeps the
     // grain from unwinding across the start line.
-    expect(position.count).toBe((track.samples.length + 1) * 14)
-    expect(index.count).toBe(track.samples.length * 7 * 6)
+    expect(position.count).toBe((track.samples.length + 1) * VERTICES_PER_SAMPLE)
+    expect(index.count).toBe(track.samples.length * BANDS * 6)
   })
 
   it('ends the closing row exactly where it started', () => {
     const first = 0
-    const closing = track.samples.length * 14
-    for (let v = 0; v < 14; v++) {
+    const closing = track.samples.length * VERTICES_PER_SAMPLE
+    for (let v = 0; v < VERTICES_PER_SAMPLE; v++) {
       expect(position.getX(closing + v)).toBeCloseTo(position.getX(first + v))
       expect(position.getY(closing + v)).toBeCloseTo(position.getY(first + v))
       expect(position.getZ(closing + v)).toBeCloseTo(position.getZ(first + v))
@@ -54,9 +58,11 @@ describe('buildTrackMesh', () => {
     // v must increase monotonically along the lap and land on an integer at the
     // close, or the texture is discontinuous where every lap begins.
     for (let row = 1; row <= track.samples.length; row++) {
-      expect(uv.getY(row * 14)).toBeGreaterThan(uv.getY((row - 1) * 14))
+      expect(uv.getY(row * VERTICES_PER_SAMPLE)).toBeGreaterThan(
+        uv.getY((row - 1) * VERTICES_PER_SAMPLE),
+      )
     }
-    const total = uv.getY(track.samples.length * 14)
+    const total = uv.getY(track.samples.length * VERTICES_PER_SAMPLE)
     expect(total).toBeCloseTo(Math.round(total))
     expect(total).toBeGreaterThan(1)
   })
@@ -80,11 +86,11 @@ describe('buildTrackMesh', () => {
   })
 
   it('lays the road down at the width the samples declare', () => {
-    // Band 3 is the asphalt between the white lines. Its outer edge should sit
+    // Band 5 is the outer strip of asphalt on the right. Its outer edge should sit
     // just inside the declared half-width — if the mesh and the query disagree
     // about where the road ends, the white line stops meaning anything.
     for (let sample = 0; sample < track.samples.length; sample += 7) {
-      const vertex = sample * 14 + 3 * 2 + 1
+      const vertex = sample * VERTICES_PER_SAMPLE + 5 * 2 + 1
       const x = position.getX(vertex)
       const z = position.getZ(vertex)
       const distanceFromCentre = Math.hypot(x, z)

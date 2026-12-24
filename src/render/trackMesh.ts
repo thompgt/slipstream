@@ -8,12 +8,11 @@
  * sources, they would drift, and the bug reads as "the kerbs are in the wrong
  * place" long after the cause is cold.
  *
- * One mesh, one material, one draw call. The road is a ribbon of parallel bands
- * — run-off, kerb, white line, asphalt, and back out again — and each band gets
+ * One material and a handful of meshes. The road is a ribbon of parallel bands,
+ * run-off, kerb, white line and asphalt and back out again, and each band gets
  * its own pair of vertices per sample so its colour stays crisp instead of
- * smearing into its neighbour. That costs seven quads per sample rather than
- * one, which at Monza's 2m spacing is around 40k triangles: a third of the
- * budget in ARCHITECTURE.md, for the entire circuit.
+ * smearing into its neighbour. The ribbon is cut into chunks along the lap so the
+ * parts behind the camera can be culled.
  *
  * Bands sit at slightly different heights — kerbs proud of the asphalt, grass
  * below it — because a flat ribbon of adjacent colours reads as paint on a car
@@ -22,7 +21,7 @@
  */
 
 import * as THREE from 'three'
-import { KERB_WIDTH, RUNOFF_WIDTH } from '../track/layout'
+import { KERB_WIDTH } from '../track/layout'
 import type { SurfaceType, TrackData, TrackSample } from '../track/spline'
 import { surfaceGrain, TILE_METRES } from './surfaceTexture'
 
@@ -31,13 +30,15 @@ const LINE_WIDTH = 0.15
 /** Length of one red or white kerb block, m. */
 const KERB_BLOCK = 1.5
 
-const COLOURS: Record<SurfaceType | 'line' | 'kerbRed' | 'kerbWhite', number> = {
-  asphalt: 0x30343a,
-  concrete: 0x4a4e54,
+const COLOURS: Record<SurfaceType | 'line' | 'groove' | 'kerbRed' | 'kerbWhite', number> = {
+  asphalt: 0x4a4c50,
+  concrete: 0x55575a,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
   line: 0xd8dade,
+  // Rubber laid down where every car drives.
+  groove: 0x2e2f32,
   kerbRed: 0xb03428,
   kerbWhite: 0xcfd2d6,
 }
@@ -55,6 +56,8 @@ interface Band {
   from: number
   to: number
   colour: number
+  /** Colour at the right edge, where it differs from the left. */
+  colourTo?: number
   lift: number
 }
 
@@ -77,47 +80,40 @@ const runoffLift = (kind: TrackSample['runoffLeft']): number =>
   kind === 'gravel' ? LIFT.gravel : kind === 'grass' ? LIFT.grass : LIFT.concrete
 
 /**
- * The seven bands across the road at one sample, left to right.
+ * The nine bands across the road at one sample, left to right.
  *
- * Always seven, even where there is no kerb — a constant stride is what lets the
+ * Always nine, even where there is no kerb — a constant stride is what lets the
  * index buffer be built by arithmetic rather than bookkeeping, and a kerb-less
  * sample simply paints its kerb band the colour of the run-off behind it.
  */
-function bandsAt(sample: TrackSample, startLine: boolean, bands: Band[]): Band[] {
+function bandsAt(sample: TrackSample, bands: Band[]): Band[] {
   const w = sample.width
   const outer = w + KERB_WIDTH
 
   const leftRunoff = runoffColour(sample.runoffLeft)
   const rightRunoff = runoffColour(sample.runoffRight)
-  // Alternating blocks by distance along the lap rather than by sample index, so
-  // the pattern keeps its real-world size wherever the sampling lands.
-  const block = Math.floor(sample.distance / KERB_BLOCK) % 2 === 0
-  const kerb = block ? COLOURS.kerbRed : COLOURS.kerbWhite
 
-  // The start/finish line is painted, not built: the asphalt bands go white for
-  // the couple of metres before the line rather than earning geometry of their
-  // own.
-  const road = startLine ? COLOURS.line : COLOURS.asphalt
+  const road = COLOURS.asphalt
   const line = COLOURS.line
 
   bands[0] = {
-    from: -(outer + RUNOFF_WIDTH),
+    from: -Math.max(w + sample.wallLeft + 0.2, outer),
     to: -outer,
     colour: leftRunoff,
     lift: runoffLift(sample.runoffLeft),
   }
-  bands[1] = sample.kerbLeft
-    ? { from: -outer, to: -w, colour: kerb, lift: LIFT.kerb }
-    : { from: -outer, to: -w, colour: leftRunoff, lift: runoffLift(sample.runoffLeft) }
+  bands[1] = { from: -outer, to: -w, colour: leftRunoff, lift: runoffLift(sample.runoffLeft) }
   bands[2] = { from: -w, to: -w + LINE_WIDTH, colour: line, lift: 0 }
-  bands[3] = { from: -w + LINE_WIDTH, to: w - LINE_WIDTH, colour: road, lift: 0 }
-  bands[4] = { from: w - LINE_WIDTH, to: w, colour: line, lift: 0 }
-  bands[5] = sample.kerbRight
-    ? { from: w, to: outer, colour: kerb, lift: LIFT.kerb }
-    : { from: w, to: outer, colour: rightRunoff, lift: runoffLift(sample.runoffRight) }
-  bands[6] = {
+  const inner = w - LINE_WIDTH
+  const groove = COLOURS.groove
+  bands[3] = { from: -inner, to: -w * 0.45, colour: road, colourTo: groove, lift: 0 }
+  bands[4] = { from: -w * 0.45, to: w * 0.45, colour: groove, lift: 0 }
+  bands[5] = { from: w * 0.45, to: inner, colour: groove, colourTo: road, lift: 0 }
+  bands[6] = { from: w - LINE_WIDTH, to: w, colour: line, lift: 0 }
+  bands[7] = { from: w, to: outer, colour: rightRunoff, lift: runoffLift(sample.runoffRight) }
+  bands[8] = {
     from: outer,
-    to: outer + RUNOFF_WIDTH,
+    to: Math.max(w + sample.wallRight + 0.2, outer),
     colour: rightRunoff,
     lift: runoffLift(sample.runoffRight),
   }
@@ -125,10 +121,18 @@ function bandsAt(sample: TrackSample, startLine: boolean, bands: Band[]): Band[]
   return bands
 }
 
-const BANDS = 7
-const VERTICES_PER_SAMPLE = BANDS * 2
+export const BANDS = 9
+export const VERTICES_PER_SAMPLE = BANDS * 2
+/** Samples per culled piece of road, about 160m. */
+const CHUNK = 80
+/** Metres between lamps, shared with `trackside` so the pools sit under them. */
+export const LAMP_SPACING = 28
 
-export function buildTrackMesh(track: TrackData): THREE.Mesh {
+/** How brightly the lamps light the road at this distance round the lap. */
+const pool = (distance: number): number =>
+  0.86 + 0.14 * Math.cos((distance / LAMP_SPACING) * Math.PI * 2)
+
+export function buildTrackMesh(track: TrackData): THREE.Group {
   const samples = track.samples
   const count = samples.length
 
@@ -140,7 +144,7 @@ export function buildTrackMesh(track: TrackData): THREE.Mesh {
    * identical at both ends — and breaks the grain UV, which is not: v runs from
    * zero to a few hundred and the wrap segment would interpolate all of it
    * backwards inside a single two-metre quad, painting a compressed smear of the
-   * whole texture across the start line. The duplicate row costs fourteen
+   * whole texture across the start line. The duplicate row costs eighteen
    * vertices and no triangles.
    */
   const rows = count + 1
@@ -178,14 +182,14 @@ export function buildTrackMesh(track: TrackData): THREE.Mesh {
     // drops. Zero everywhere on Monza; free to be right about anyway.
     const tilt = Math.sin(sample.banking)
 
-    bandsAt(sample, i === 0 || i >= count - 1, bands)
+    bandsAt(sample, bands)
 
     for (let b = 0; b < BANDS; b++) {
       const band = bands[b]!
-      colour.setHex(band.colour)
-
       for (let edge = 0; edge < 2; edge++) {
         const lateral = edge === 0 ? band.from : band.to
+        colour.setHex(edge === 0 ? band.colour : (band.colourTo ?? band.colour))
+        colour.multiplyScalar(pool(along))
         const vertex = (i * VERTICES_PER_SAMPLE + b * 2 + edge) * 3
 
         positions[vertex] = sample.x + rightX * lateral
@@ -224,13 +228,6 @@ export function buildTrackMesh(track: TrackData): THREE.Mesh {
     }
   }
 
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  geometry.computeVertexNormals()
-
   const grain = surfaceGrain()
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -240,15 +237,156 @@ export function buildTrackMesh(track: TrackData): THREE.Mesh {
     // The same map on roughness, so the aggregate catches the sun unevenly.
     // Tarmac that reflects perfectly uniformly is tarmac that looks like felt.
     roughnessMap: grain,
-    roughness: 0.98,
+    // Polished street asphalt, not a rough circuit surface: under lamps it has a
+    // sheen, and that is what puts the lights on the road.
+    roughness: 0.84,
+    envMapIntensity: 0.55,
     metalness: 0,
   })
 
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.name = track.name
-  // Static geometry the camera is always inside: culling it per frame costs more
-  // than it saves, and a false cull would blink the whole circuit out.
-  mesh.frustumCulled = false
+  // One set of buffers, several index ranges. Normals are straight up: the steps
+  // between bands are millimetres and averaging across them only smudges the kerbs.
+  const normals = new Float32Array(positions.length)
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1
+  const position = new THREE.BufferAttribute(positions, 3)
+  const normal = new THREE.BufferAttribute(normals, 3)
+  const tint = new THREE.BufferAttribute(colours, 3)
+  const uv = new THREE.BufferAttribute(uvs, 2)
+
+  const group = new THREE.Group()
+  group.name = track.name
+  const corner = new THREE.Vector3()
+  for (let from = 0; from < count; from += CHUNK) {
+    const to = Math.min(from + CHUNK, count)
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', position)
+    geometry.setAttribute('normal', normal)
+    geometry.setAttribute('color', tint)
+    geometry.setAttribute('uv', uv)
+    geometry.setIndex(new THREE.BufferAttribute(indices.slice(from * BANDS * 6, to * BANDS * 6), 1))
+    // Computed by hand: the automatic one measures every vertex in the shared
+    // buffer and would give each chunk the bounds of the whole circuit.
+    const box = new THREE.Box3()
+    for (let v = from * VERTICES_PER_SAMPLE; v < (to + 1) * VERTICES_PER_SAMPLE; v++) {
+      box.expandByPoint(corner.fromBufferAttribute(position, v))
+    }
+    geometry.boundingBox = box
+    geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  return group
+}
+
+/**
+ * The kerbs, laid on top of the run-off as their own strip.
+ *
+ * Striped by a two-texel texture rather than by vertex colour. The road has a row
+ * of vertices every 2m and a kerb block is 1.5m, so coloured vertices blend into
+ * a pink smear.
+ */
+export function buildKerbs(track: TrackData): THREE.Mesh {
+  const { samples } = track
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  // A whole number of stripes, so they meet cleanly at the start line.
+  const pairs = Math.round(track.length / (KERB_BLOCK * 2))
+
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < samples.length; i++) {
+      const here = samples[i]!
+      const next = samples[(i + 1) % samples.length]!
+      if (!(side < 0 ? here.kerbLeft && next.kerbLeft : here.kerbRight && next.kerbRight)) continue
+      const base = positions.length / 3
+      for (const [k, s] of [here, next].entries()) {
+        const v = ((here.distance + k * track.spacing) / track.length) * pairs
+        // Flush with the road at the line, then a ramp up to a flat top.
+        for (const [out, height] of [
+          [0, 0.004],
+          [0.25, LIFT.kerb],
+          [KERB_WIDTH, LIFT.kerb + 0.015],
+        ] as const) {
+          const lateral = side * (s.width + out)
+          positions.push(
+            s.x + Math.cos(s.heading) * lateral,
+            s.y + height,
+            s.z - Math.sin(s.heading) * lateral,
+          )
+          uvs.push(v, 0.5)
+        }
+      }
+      for (const step of [0, 1]) {
+        const [a, b, c, d] = [base + step, base + step + 1, base + step + 3, base + step + 4]
+        if (side > 0) indices.push(a, c, b, b, c, d)
+        else indices.push(a, b, c, c, b, d)
+      }
+    }
+  }
+
+  const red = new THREE.Color(COLOURS.kerbRed)
+  const white = new THREE.Color(COLOURS.kerbWhite)
+  const texels = [red, white].flatMap((c) => [c.r * 255, c.g * 255, c.b * 255, 255])
+  const map = new THREE.DataTexture(new Uint8Array(texels), 2, 1)
+  map.wrapS = THREE.RepeatWrapping
+  map.needsUpdate = true
+
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: 0.55 }))
+  mesh.name = 'kerbs'
+  mesh.receiveShadow = true
+  return mesh
+}
+
+/** The start line and the grid boxes behind it, laid just above the road. */
+export function buildGridPaint(track: TrackData): THREE.Mesh {
+  const positions: number[] = []
+  const strip = (from: number, to: number, left: number, right: number): void => {
+    const s =
+      track.samples[Math.round((from + track.length) / track.spacing) % track.samples.length]!
+    const at = (forward: number, lateral: number): void => {
+      const along = forward - from
+      positions.push(
+        s.x + Math.sin(s.heading) * along + Math.cos(s.heading) * lateral,
+        0.012,
+        s.z + Math.cos(s.heading) * along - Math.sin(s.heading) * lateral,
+      )
+    }
+    at(from, left)
+    at(to, left)
+    at(from, right)
+    at(from, right)
+    at(to, left)
+    at(to, right)
+  }
+  const width = track.samples[0]!.width - LINE_WIDTH
+  strip(0, 0.5, -width, width)
+  for (let slot = 0; slot < 22; slot++) {
+    const nose = -8 - slot * 8
+    const centre = slot % 2 === 0 ? -2.6 : 2.6
+    strip(nose, nose + 0.15, centre - 1.2, centre + 1.2)
+    strip(nose - 1.6, nose, centre - 1.2, centre - 1.05)
+    strip(nose - 1.6, nose, centre + 1.05, centre + 1.2)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.computeVertexNormals()
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: COLOURS.line,
+      roughness: 0.7,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  )
+  mesh.name = 'gridPaint'
+  mesh.receiveShadow = true
   return mesh
 }
 
@@ -271,6 +409,6 @@ export function trackBounds(track: TrackData): {
   return {
     centreX: (minX + maxX) / 2,
     centreZ: (minZ + maxZ) / 2,
-    size: Math.max(maxX - minX, maxZ - minZ) + RUNOFF_WIDTH * 8,
+    size: Math.max(maxX - minX, maxZ - minZ) + 112,
   }
 }

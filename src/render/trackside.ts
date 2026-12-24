@@ -1,88 +1,41 @@
 /**
- * Everything beside the road.
+ * Everything beside a street circuit that follows the road.
  *
- * CLAUDE.md puts the reason plainly: "an empty ribbon of tarmac reads as slow no
- * matter how fast the car is going." That is not a figure of speech. Perceived
- * speed comes almost entirely from optical flow — things sweeping past the edges
- * of the vision — and a circuit surrounded by nothing supplies none of it. The
- * car can be doing 340kph and feel like 90. Barriers, boards, tyre stacks and
- * trees are the cheapest possible fix, because they only ever need to be
- * convincing at a closing speed of ninety metres a second.
+ * Perceived speed comes almost entirely from things sweeping past the edges of
+ * vision, and on a street circuit those things are concrete, wire and lamps, all
+ * close. Everything here is measured from the track samples, the same table the
+ * physics reads, so the wall you see is the wall you hit.
  *
- * ## Everything here is derived from the track samples
+ * What does not follow the road (the skyline, the bay, landmarks at their real
+ * positions) is in `city.ts`.
  *
- * Same table the road mesh and the physics read. Nothing is hand-placed, which
- * means circuit two gets its trackside for free — the same argument PLAN.md
- * makes for investing in the pipeline rather than in the tracks. It also means
- * the barriers cannot drift away from the road, because they are measured from
- * it rather than positioned beside it.
- *
- * ## Budget
- *
- * The whole of this file is 7 draw calls and 25k triangles, against a scene
- * budget of 150 and 120k — measured, not estimated, by `budget.test.ts`, which
- * checks the figure against a six-car grid rather than against today's single
- * car. Three things keep it there:
- *
- *   - **Continuous furniture is one mesh.** Barriers and sponsor boards are
- *     ribbons, built exactly like the road, with vertex colours for the
- *     hoardings. Not one object per panel.
- *   - **Repeated furniture is instanced.** Trees, tyre stacks and marshal posts
- *     are one `InstancedMesh` each, so five hundred of something costs one call.
- *   - **Stride.** Furniture is generated every eighth sample, not every one. A
- *     barrier does not need 2m resolution; the road does, because you drive on
- *     it.
- *
- * Instanced meshes are culled as a unit, so every tree is submitted every frame
- * whether it is behind the camera or not. That is the reason the tree count is a
- * few hundred and not a few thousand, and it is why they are placed only where
- * they would really be — the park at Monza — rather than scattered everywhere.
+ * Walls and fences are ribbons cut into pieces along the lap so those behind the
+ * camera are culled. Lamps, trees and braking boards are instanced or merged, one
+ * draw call each.
  */
 
 import * as THREE from 'three'
-import { barrierLateral, BARRIER_OFFSET } from '../track/layout'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { barrierLateral } from '../track/layout'
 import type { TrackData, TrackSample } from '../track/spline'
+import { paintTexture } from './canvas'
+import { LAMP_SPACING } from './trackMesh'
 
-/** Real dimensions, m. CLAUDE.md asks for these not to be eyeballed either. */
-const BARRIER = {
-  /**
-   * Distance from the centreline out to the face of the boards.
-   *
-   * Imported, not declared: this is the line the collision solver stops the car
-   * at, so a barrier drawn anywhere else is a barrier you hit before you reach
-   * or after you pass through. See `track/layout`.
-   */
-  offset: BARRIER_OFFSET,
-  /** Advertising hoarding: chest high, and the thing you actually see. */
-  boardHeight: 1.05,
-  /** Guardrail above the boards. */
-  railHeight: 0.3,
-  /** Sponsor panels are about this long. */
-  panelLength: 9,
-  /** One segment per this many centreline samples. */
-  stride: 8,
+const WALL = {
+  height: 1.05,
+  thickness: 0.35,
+  /** Top of the debris fence, m. */
+  fence: 3.9,
+  /** Samples per segment. Two is 4m, or 15cm of sag in the tightest hairpin. */
+  stride: 2,
+  /** Segments per culled piece. */
+  chunk: 40,
+  /** Metres one repeat of the board texture covers. */
+  boards: 72,
 } as const
 
-/**
- * Hoarding colours.
- *
- * Deliberately desaturated. Real trackside advertising is loud, but loud
- * saturated colour under a tone-mapped sun is the single fastest way to make a
- * scene look like a toy — and CLAUDE.md rules out flat primaries by name. These
- * read as printed vinyl at 300kph, which is the only distance they are seen at.
- */
-const PANELS = [0x9c2b2b, 0x1f3f6b, 0xb9b3a6, 0x2f5b3a, 0x2a2d33, 0xa8762c]
-const RAIL = 0xb4b8bd
-
-/**
- * A deterministic pseudo-random source.
- *
- * `Math.random` would put the trees somewhere different on every reload, which
- * makes "is that tree clipping the barrier?" unanswerable and any regression
- * test impossible. A seeded LCG costs one line and makes the scenery a property
- * of the circuit rather than of the page load.
- */
-function random(seed: number): () => number {
+/** Deterministic: scenery is a property of the circuit, not of the page load. */
+export function random(seed: number): () => number {
   let state = seed >>> 0
   return () => {
     state = (state * 1664525 + 1013904223) >>> 0
@@ -90,350 +43,371 @@ function random(seed: number): () => number {
   }
 }
 
-/** Right of the direction of travel, matching `pointAt` in `track/spline`. */
-const rightOf = (sample: TrackSample): [number, number] => [
-  Math.cos(sample.heading),
-  -Math.sin(sample.heading),
+/** A point `lateral` metres to the right of the centreline at this sample. */
+export const offsetPoint = (sample: TrackSample, lateral: number): [number, number] => [
+  sample.x + Math.cos(sample.heading) * lateral,
+  sample.z - Math.sin(sample.heading) * lateral,
 ]
 
-/** A point `lateral` metres to the right of the centreline at this sample. */
-const offsetPoint = (sample: TrackSample, lateral: number): [number, number] => {
-  const [rx, rz] = rightOf(sample)
-  return [sample.x + rx * lateral, sample.z + rz * lateral]
-}
+const wallAt = (sample: TrackSample, side: number): number =>
+  side * barrierLateral(sample.width, side < 0 ? sample.wallLeft : sample.wallRight)
 
 /**
- * The barriers and the boards on them, both sides, as one mesh.
+ * How far a point is outside the walls of the nearest piece of track, m.
  *
- * Two stacked ribbons sharing a vertex buffer: the hoarding from the ground to
- * `boardHeight` in alternating panel colours, and the guardrail above it in
- * grey. Double-sided, because the back of a barrier is visible across the
- * infield at Monza and a one-sided one vanishes when you look at it from there.
+ * The circuit doubles back on itself, so something placed clear of the road it
+ * was measured from can be standing in the middle of another part of the lap.
  */
-function buildBarriers(track: TrackData): THREE.Mesh {
-  const samples = track.samples
-  const stride = BARRIER.stride
-  const steps = Math.floor(samples.length / stride)
-
-  const positions: number[] = []
-  const colours: number[] = []
-  const indices: number[] = []
-  const colour = new THREE.Color()
-
-  const push = (x: number, y: number, z: number, hex: number): number => {
-    const index = positions.length / 3
-    positions.push(x, y, z)
-    colour.setHex(hex)
-    colours.push(colour.r, colour.g, colour.b)
-    return index
-  }
-
-  for (const side of [-1, 1]) {
-    for (let step = 0; step < steps; step++) {
-      const here = samples[(step * stride) % samples.length]!
-      const next = samples[((step + 1) * stride) % samples.length]!
-
-      const lateral = side * barrierLateral(here.width)
-      const lateralNext = side * barrierLateral(next.width)
-      const [x0, z0] = offsetPoint(here, lateral)
-      const [x1, z1] = offsetPoint(next, lateralNext)
-
-      // Panels advance by real distance, so the pattern keeps its size wherever
-      // the sampling lands — the same reasoning as the kerb blocks.
-      const panel = PANELS[Math.floor(here.distance / BARRIER.panelLength) % PANELS.length]!
-      const board = BARRIER.boardHeight
-      const top = board + BARRIER.railHeight
-
-      // Hoarding, then rail. Winding is irrelevant here — the material is
-      // double-sided — so this is the readable order rather than a careful one.
-      const a = push(x0, 0, z0, panel)
-      const b = push(x1, 0, z1, panel)
-      const c = push(x0, board, z0, panel)
-      const d = push(x1, board, z1, panel)
-      const e = push(x0, top, z0, RAIL)
-      const f = push(x1, top, z1, RAIL)
-
-      indices.push(a, b, c, c, b, d)
-      indices.push(c, d, e, e, d, f)
+export function clearanceOf(track: TrackData): (x: number, z: number) => number {
+  const { samples } = track
+  return (x, z) => {
+    let best = Infinity
+    for (let i = 0; i < samples.length; i += 3) {
+      const s = samples[i]!
+      const gap = Math.hypot(s.x - x, s.z - z) - s.width - Math.max(s.wallLeft, s.wallRight)
+      if (gap < best) best = gap
     }
+    return best
   }
-
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.7,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-    }),
-  )
-  mesh.name = 'barriers'
-  mesh.receiveShadow = true
-  // Ringing the whole circuit, so the camera is always inside its bounds and a
-  // per-frame cull can only ever cost time — the same call as the road mesh.
-  mesh.frustumCulled = false
-  return mesh
 }
 
-/**
- * Tyre stacks, on the outside of the quick corners.
- *
- * Placed by curvature rather than by hand, which puts them where they are in
- * real life: at Rettifilo and Ascari and on the exit of Parabolica, and nowhere
- * along the main straight.
- *
- * Each tyre is a plain cylinder, not a torus. A torus at this size is 200
- * triangles for a hole nobody can resolve past about fifteen metres, and there
- * are two hundred of them.
- */
-function buildTyreStacks(track: TrackData): THREE.InstancedMesh | null {
-  const samples = track.samples
-  const spots: { x: number; z: number; side: number }[] = []
+/** Original wording only: no real sponsor's name or mark belongs in this repo. */
+const BOARDS: { text: string; back: string; ink: string }[] = [
+  { text: 'SLIPSTREAM', back: '#8d1420', ink: '#f2efe9' },
+  { text: '', back: '#8b8d8f', ink: '#000' },
+  { text: 'MARINA BAY', back: '#10233f', ink: '#e9eef5' },
+  { text: 'NIGHT RACE', back: '#e4e2dc', ink: '#15171b' },
+  { text: '', back: '#8b8d8f', ink: '#000' },
+  { text: 'SINGAPORE', back: '#b3131f', ink: '#ffffff' },
+  { text: '4.927 KM', back: '#16181c', ink: '#d8b45a' },
+  { text: '', back: '#8b8d8f', ink: '#000' },
+]
 
-  // Corners tighter than this get stacks. 1/220m is a fast sweeper; the
-  // chicanes are an order of magnitude tighter than that.
-  const threshold = 1 / 220
-  for (let i = 0; i < samples.length; i += 18) {
-    const sample = samples[i]!
-    if (Math.abs(sample.curvature) < threshold) continue
-    // Outside of the corner: curvature is positive turning right, and the
-    // outside of a right-hander is the left.
-    const side = sample.curvature > 0 ? -1 : 1
-    const [x, z] = offsetPoint(sample, side * (sample.width + BARRIER.offset - 0.9))
-    spots.push({ x, z, side })
-  }
-  if (spots.length === 0) return null
+const boardTexture = (): THREE.CanvasTexture | null => {
+  const texture = paintTexture(4096, 64, (g) => {
+    const width = 4096 / BOARDS.length
+    BOARDS.forEach((board, i) => {
+      g.fillStyle = board.back
+      g.fillRect(i * width, 0, width, 64)
+      g.fillStyle = 'rgba(0,0,0,0.35)'
+      g.fillRect(i * width, 0, 3, 64)
+      g.fillRect(i * width, 57, width, 7)
+      g.fillStyle = board.ink
+      g.font = 'italic 700 44px Arial, sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(board.text, (i + 0.5) * width, 31)
+    })
+  })
+  if (texture) texture.wrapS = THREE.RepeatWrapping
+  return texture
+}
 
-  const tyreRadius = 0.34
-  const tyreHeight = 0.26
-  // Eight sides, not twelve. These are never nearer than the width of a
-  // run-off, and the silhouette of a stack is what reads, not the tyre.
-  const geometry = new THREE.CylinderGeometry(tyreRadius, tyreRadius, tyreHeight, 8, 1)
-  const material = new THREE.MeshStandardMaterial({
-    color: 0x141518,
-    roughness: 0.95,
-    metalness: 0,
+/** One 4m bay of debris fence: posts, cables and mesh, mostly holes. */
+const fenceTexture = (): THREE.CanvasTexture | null => {
+  const texture = paintTexture(256, 192, (g) => {
+    g.clearRect(0, 0, 256, 192)
+    g.strokeStyle = 'rgba(205,210,216,0.42)'
+    g.lineWidth = 1
+    for (let x = -192; x < 256; x += 8) {
+      g.beginPath()
+      g.moveTo(x, 0)
+      g.lineTo(x + 192, 192)
+      g.moveTo(x + 192, 0)
+      g.lineTo(x, 192)
+      g.stroke()
+    }
+    g.fillStyle = 'rgba(190,196,203,0.8)'
+    for (const y of [2, 50, 98, 146]) g.fillRect(0, y, 256, 2)
+    g.fillStyle = 'rgba(150,155,162,1)'
+    g.fillRect(0, 0, 6, 192)
+  })
+  if (texture) texture.wrapS = THREE.RepeatWrapping
+  return texture
+}
+
+function buildWalls(track: TrackData): THREE.Object3D[] {
+  const { samples } = track
+  const steps = Math.floor(samples.length / WALL.stride)
+  const wallMaterial = new THREE.MeshStandardMaterial({
+    map: boardTexture(),
+    roughness: 0.75,
+    side: THREE.DoubleSide,
+  })
+  const fenceMaterial = new THREE.MeshBasicMaterial({
+    map: fenceTexture(),
+    color: 0x8a8f96,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   })
 
-  const rows = 2
-  const height = 3
-  const mesh = new THREE.InstancedMesh(geometry, material, spots.length * rows * height)
-  const matrix = new THREE.Matrix4()
-  const dice = random(0x5eed)
+  const objects: THREE.Object3D[] = []
+  for (let from = 0; from < steps; from += WALL.chunk) {
+    const wall = ribbon()
+    const fence = ribbon()
 
-  let instance = 0
-  for (const spot of spots) {
-    for (let row = 0; row < rows; row++) {
-      for (let level = 0; level < height; level++) {
-        matrix.makeTranslation(
-          spot.x + (row - 0.5) * tyreRadius * 2.05,
-          tyreHeight / 2 + level * tyreHeight * 0.98,
-          spot.z + (dice() - 0.5) * 0.1,
+    for (let step = from; step < Math.min(from + WALL.chunk, steps); step++) {
+      const here = samples[step * WALL.stride]!
+      const next = samples[((step + 1) % steps) * WALL.stride]!
+      const d0 = here.distance
+      const d1 = d0 + WALL.stride * track.spacing
+
+      for (const side of [-1, 1]) {
+        const a = offsetPoint(here, wallAt(here, side))
+        const b = offsetPoint(next, wallAt(next, side))
+        const outA = offsetPoint(here, wallAt(here, side) + side * WALL.thickness)
+        const outB = offsetPoint(next, wallAt(next, side) + side * WALL.thickness)
+        // Lettering runs with the lap on the left wall and against it on the
+        // right, because that is left-to-right for someone facing each of them.
+        const u = (d: number): number => (side < 0 ? d : -d) / WALL.boards
+        const h = WALL.height
+        // Inner face, then the cap on the clean concrete strip of the texture.
+        wall.quad(side, [a, 0, u(d0), 0], [b, 0, u(d1), 0], [a, h, u(d0), 1], [b, h, u(d1), 1])
+        wall.quad(
+          side,
+          [a, h, 0.2, 0.5],
+          [b, h, 0.2, 0.5],
+          [outA, h, 0.2, 0.5],
+          [outB, h, 0.2, 0.5],
         )
-        mesh.setMatrixAt(instance++, matrix)
+        const f = (d: number): number => d / 4
+        const top = WALL.fence
+        fence.quad(
+          side,
+          [outA, h, f(d0), 0],
+          [outB, h, f(d1), 0],
+          [outA, top, f(d0), 1],
+          [outB, top, f(d1), 1],
+        )
       }
     }
+
+    const wallMesh = new THREE.Mesh(wall.build(), wallMaterial)
+    wallMesh.name = 'walls'
+    wallMesh.receiveShadow = true
+    const fenceMesh = new THREE.Mesh(fence.build(), fenceMaterial)
+    fenceMesh.name = 'fence'
+    objects.push(wallMesh, fenceMesh)
   }
-  mesh.instanceMatrix.needsUpdate = true
-  mesh.name = 'tyreStacks'
-  mesh.castShadow = true
-  mesh.receiveShadow = true
-  mesh.frustumCulled = false
-  return mesh
+  return objects
+}
+
+type Corner = [at: [number, number], y: number, u: number, v: number]
+
+/** Collects quads whose lit side faces the road. */
+function ribbon(): {
+  quad: (side: number, a: Corner, b: Corner, c: Corner, d: Corner) => void
+  build: () => THREE.BufferGeometry
+} {
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  return {
+    quad(side, a, b, c, d) {
+      const at = positions.length / 3
+      for (const [point, y, u, v] of [a, b, c, d]) {
+        positions.push(point[0], y, point[1])
+        uvs.push(u, v)
+      }
+      if (side < 0) indices.push(at, at + 2, at + 1, at + 1, at + 2, at + 3)
+      else indices.push(at, at + 1, at + 2, at + 2, at + 1, at + 3)
+    },
+    build() {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+      geometry.setIndex(indices)
+      geometry.computeVertexNormals()
+      return geometry
+    },
+  }
 }
 
 /**
- * The park. Monza is in one, and it is the circuit's whole visual identity.
- *
- * Trunk and canopy are two instanced meshes rather than one, because they are
- * different materials and merging them would mean a texture atlas to tell them
- * apart — a lot of machinery for two draw calls.
- *
- * Trees go only behind grass run-off. Behind a gravel trap or a wall there is
- * something else in real life, and a tree growing out of a tarmac escape road is
- * the kind of detail that undoes all the others.
+ * The lamps: a mast behind the right-hand wall, an arm over the road, and a bank
+ * of lights on the end. At a regular spacing, because a regular beat overhead is
+ * what the eye counts speed by.
  */
-function buildTrees(track: TrackData): THREE.InstancedMesh[] {
-  const samples = track.samples
-  const dice = random(0xb17e)
-  const placements: { x: number; z: number; scale: number }[] = []
+function buildLamps(
+  track: TrackData,
+  clearance: (x: number, z: number) => number,
+): THREE.Object3D[] {
+  const matrices: THREE.Matrix4[] = []
+  const heads: number[] = []
+  const up = new THREE.Vector3(0, 1, 0)
+  const height = 10.5
+  const reach = 4.2
 
-  for (let i = 0; i < samples.length; i += 14) {
-    const sample = samples[i]!
-    for (const side of [-1, 1]) {
-      const runoff = side < 0 ? sample.runoffLeft : sample.runoffRight
-      if (runoff !== 'grass') continue
-      if (dice() > 0.5) continue
-
-      // Back from the barrier by a random depth, so the treeline has a depth to
-      // it rather than being a hedge at a fixed distance.
-      const depth = 8 + dice() * 46
-      const [x, z] = offsetPoint(sample, side * (sample.width + BARRIER.offset + depth))
-      placements.push({ x, z, scale: 0.75 + dice() * 0.65 })
+  const count = Math.floor(track.length / LAMP_SPACING)
+  for (let i = 0; i < count; i++) {
+    const sample = track.samples[Math.round((i * LAMP_SPACING) / track.spacing)]!
+    // Whichever side is free. Where the circuit runs beside itself neither may be.
+    for (const side of [1, -1]) {
+      const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * 1.1)
+      if (clearance(x, z) < -Math.abs(sample.wallLeft - sample.wallRight) - 0.5) continue
+      const turn = new THREE.Quaternion().setFromAxisAngle(
+        up,
+        sample.heading + (side > 0 ? 0 : Math.PI),
+      )
+      matrices.push(
+        new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(1, 1, 1)),
+      )
+      const [hx, hz] = offsetPoint(sample, wallAt(sample, side) + side * (1.1 - reach))
+      heads.push(hx, height - 0.35, hz)
+      break
     }
   }
 
-  // Open-ended: the caps are underground and under the canopy respectively,
-  // and at five hundred instances twelve triangles each is worth having back.
-  const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.26, 3.2, 6, 1, true)
-  trunkGeometry.translate(0, 1.6, 0)
-  const canopyGeometry = new THREE.IcosahedronGeometry(2.6, 1)
-  canopyGeometry.scale(1, 1.25, 1)
-  canopyGeometry.translate(0, 5.2, 0)
+  const mast = new THREE.BoxGeometry(0.28, height, 0.28).translate(0, height / 2, 0)
+  const arm = new THREE.BoxGeometry(reach, 0.22, 0.22).translate(-reach / 2, height, 0)
+  const frame = new THREE.BoxGeometry(0.9, 0.16, 2.6).translate(-reach, height - 0.02, 0)
+  const lamp = new THREE.BoxGeometry(0.7, 0.06, 2.3).translate(-reach, height - 0.14, 0)
 
+  const structure = new THREE.InstancedMesh(
+    mergeGeometries([mast, arm, frame]),
+    new THREE.MeshStandardMaterial({ color: 0x6f747b, roughness: 0.5, metalness: 0.7 }),
+    matrices.length,
+  )
+  // Brighter than white on purpose: past 1.0 is what the bloom picks up.
+  const glow = new THREE.MeshBasicMaterial({ color: 0xfff3e0, fog: false })
+  glow.color.multiplyScalar(9)
+  const lights = new THREE.InstancedMesh(lamp, glow, matrices.length)
+  matrices.forEach((matrix, i) => {
+    structure.setMatrixAt(i, matrix)
+    lights.setMatrixAt(i, matrix)
+  })
+  structure.name = 'lampMasts'
+  lights.name = 'lamps'
+  for (const mesh of [structure, lights]) mesh.frustumCulled = false
+
+  const flare = paintTexture(64, 64, (g) => {
+    const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+    fade.addColorStop(0, 'rgba(255,246,230,0.9)')
+    fade.addColorStop(0.25, 'rgba(255,240,215,0.22)')
+    fade.addColorStop(1, 'rgba(255,235,200,0)')
+    g.fillStyle = fade
+    g.fillRect(0, 0, 64, 64)
+  })
+  const halos = new THREE.Points(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(heads, 3)),
+    new THREE.PointsMaterial({
+      map: flare,
+      size: 7,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    }),
+  )
+  halos.name = 'lampHalos'
+  halos.frustumCulled = false
+  return [structure, lights, halos]
+}
+
+/** Rain trees along the parks, lit from below by the street. */
+function buildTrees(
+  track: TrackData,
+  clearance: (x: number, z: number) => number,
+  allowed: (x: number, z: number) => boolean,
+): THREE.InstancedMesh[] {
+  const dice = random(0xb17e)
+  const places: { x: number; z: number; scale: number }[] = []
+  for (let i = 0; i < track.samples.length; i += 7) {
+    const sample = track.samples[i]!
+    for (const side of [-1, 1]) {
+      if (dice() > 0.62) continue
+      const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * (5 + dice() * 9))
+      if (clearance(x, z) < 3.5 || !allowed(x, z)) continue
+      places.push({ x, z, scale: 0.8 + dice() * 0.7 })
+    }
+  }
+
+  const trunk = new THREE.CylinderGeometry(0.18, 0.3, 4.6, 6, 1, true).translate(0, 2.3, 0)
+  // A rain tree is an umbrella: wide, flat, and held well up.
+  // Lumpy, or it reads as a stone on a stick.
+  const canopy = new THREE.IcosahedronGeometry(3.1, 2)
+  const leaves = canopy.getAttribute('position')
+  for (let i = 0; i < leaves.count; i++) {
+    const [x, y, z] = [leaves.getX(i), leaves.getY(i), leaves.getZ(i)]
+    const lump =
+      1 + 0.16 * Math.sin(x * 2.3 + z * 1.1) * Math.cos(z * 2.7 - y) + 0.1 * Math.sin(y * 4 + x * 3)
+    leaves.setXYZ(i, x * lump * 1.35, y * lump * (y < 0 ? 0.3 : 0.7) + 6, z * lump * 1.35)
+  }
   const trunks = new THREE.InstancedMesh(
-    trunkGeometry,
-    new THREE.MeshStandardMaterial({ color: 0x3a2f26, roughness: 0.95 }),
-    placements.length,
+    trunk,
+    new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 0.95 }),
+    places.length,
   )
   const canopies = new THREE.InstancedMesh(
-    canopyGeometry,
-    // Deciduous green in late summer, which is far more olive than the green a
-    // colour picker offers.
-    new THREE.MeshStandardMaterial({ color: 0x3d5230, roughness: 0.9, flatShading: true }),
-    placements.length,
+    canopy,
+    new THREE.MeshStandardMaterial({
+      color: 0x26381c,
+      emissive: 0x060a03,
+      roughness: 0.95,
+      flatShading: true,
+    }),
+    places.length,
   )
-
-  const matrix = new THREE.Matrix4()
-  const scale = new THREE.Vector3()
-  const rotation = new THREE.Quaternion()
-  const translation = new THREE.Vector3()
-
-  placements.forEach((tree, i) => {
-    translation.set(tree.x, 0, tree.z)
-    // Spun about the vertical, so a low-poly canopy does not repeat visibly
-    // down a treeline.
-    rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dice() * Math.PI * 2)
-    scale.setScalar(tree.scale)
-    matrix.compose(translation, rotation, scale)
+  const up = new THREE.Vector3(0, 1, 0)
+  places.forEach((tree, i) => {
+    const matrix = new THREE.Matrix4().compose(
+      new THREE.Vector3(tree.x, 0, tree.z),
+      new THREE.Quaternion().setFromAxisAngle(up, dice() * Math.PI * 2),
+      new THREE.Vector3().setScalar(tree.scale),
+    )
     trunks.setMatrixAt(i, matrix)
     canopies.setMatrixAt(i, matrix)
   })
-  trunks.instanceMatrix.needsUpdate = true
-  canopies.instanceMatrix.needsUpdate = true
-
   trunks.name = 'treeTrunks'
   canopies.name = 'treeCanopies'
-  for (const mesh of [trunks, canopies]) {
-    mesh.castShadow = true
-    mesh.frustumCulled = false
-  }
+  for (const mesh of [trunks, canopies]) mesh.frustumCulled = false
   return [trunks, canopies]
 }
 
-/**
- * Marshal posts, every 300m or so.
- *
- * Small, and worth the draw call for one reason: they are the only trackside
- * object at a regular spacing, so they are what the eye uses to count off
- * distance. Random scenery gives you speed; regular scenery gives you *rate*.
- */
-function buildMarshalPosts(track: TrackData): THREE.InstancedMesh | null {
-  const samples = track.samples
-  const spacing = 300
-  const count = Math.max(1, Math.floor(track.length / spacing))
+/** Where the car has to be slowed from speed, m from the line. */
+const BRAKING_POINTS = [262, 1640, 2466, 2882, 3448, 4204]
 
-  const post = new THREE.BoxGeometry(1.6, 2.2, 1.2)
-  post.translate(0, 1.1, 0)
-  const roof = new THREE.BoxGeometry(2.0, 0.14, 1.5)
-  roof.translate(0, 2.27, 0)
-  const geometry = mergeBoxes([post, roof])
-
-  const mesh = new THREE.InstancedMesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ color: 0xc8c4bb, roughness: 0.85 }),
-    count,
-  )
-  const matrix = new THREE.Matrix4()
-  const rotation = new THREE.Quaternion()
-  const up = new THREE.Vector3(0, 1, 0)
-  const translation = new THREE.Vector3()
-  const one = new THREE.Vector3(1, 1, 1)
-
-  for (let i = 0; i < count; i++) {
-    const index = Math.floor(((i * spacing) / track.spacing) % samples.length)
-    const sample = samples[index]!
-    // Alternating sides, as they are at a real circuit — a marshal post covers
-    // the stretch opposite the last one.
-    const side = i % 2 === 0 ? -1 : 1
-    const [x, z] = offsetPoint(sample, side * (sample.width + BARRIER.offset + 3.2))
-    translation.set(x, 0, z)
-    rotation.setFromAxisAngle(up, sample.heading)
-    matrix.compose(translation, rotation, one)
-    mesh.setMatrixAt(i, matrix)
+/** 150, 100 and 50 boards: the only reference a driver has for a braking point. */
+function buildBrakingBoards(track: TrackData): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = []
+  const at = (distance: number): TrackSample =>
+    track.samples[
+      Math.round(((distance + track.length) % track.length) / track.spacing) % track.samples.length
+    ]!
+  for (const corner of BRAKING_POINTS) {
+    ;[150, 100, 50].forEach((metres, slot) => {
+      const sample = at(corner - metres)
+      for (const side of [-1, 1]) {
+        const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * 0.2)
+        // Built facing -z. The scene is mirrored once at its root, so u is laid
+        // out backwards here to read forwards there.
+        const board = new THREE.PlaneGeometry(1.1, 0.9).rotateY(Math.PI)
+        const uv = board.getAttribute('uv')
+        for (let i = 0; i < uv.count; i++) uv.setX(i, (slot + 1 - uv.getX(i)) / 3)
+        board.rotateY(sample.heading).translate(x, 1.75, z)
+        parts.push(board)
+      }
+    })
   }
-  mesh.instanceMatrix.needsUpdate = true
-  mesh.name = 'marshalPosts'
-  mesh.castShadow = true
-  mesh.receiveShadow = true
-  mesh.frustumCulled = false
+  const map = paintTexture(384, 104, (g) => {
+    ;['150', '100', '50'].forEach((text, i) => {
+      g.fillStyle = '#f4f2ec'
+      g.fillRect(i * 128, 0, 128, 104)
+      g.fillStyle = '#111317'
+      g.font = '700 62px Arial, sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(text, i * 128 + 64, 55)
+    })
+  })
+  const mesh = new THREE.Mesh(
+    mergeGeometries(parts),
+    new THREE.MeshStandardMaterial({ map, roughness: 0.6, side: THREE.DoubleSide }),
+  )
+  mesh.name = 'brakingBoards'
   return mesh
-}
-
-/** Boxes only, so the attributes always line up and the merge cannot fail. */
-function mergeBoxes(boxes: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const merged = new THREE.BufferGeometry()
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-
-  for (const box of boxes) {
-    const flat = box.index ? box.toNonIndexed() : box
-    positions.push(...Array.from(flat.getAttribute('position').array))
-    normals.push(...Array.from(flat.getAttribute('normal').array))
-    uvs.push(...Array.from(flat.getAttribute('uv').array))
-    if (flat !== box) flat.dispose()
-    box.dispose()
-  }
-
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  return merged
-}
-
-/**
- * A grandstand on the pit straight.
- *
- * One structure, at the one place on the lap where the player is guaranteed to
- * be looking at something other than the next braking point. It is the only
- * object in the scene bigger than the car by an order of magnitude, and scale
- * needs at least one of those to be legible at all.
- */
-function buildGrandstand(track: TrackData): THREE.Group {
-  const group = new THREE.Group()
-  const sample = track.samples[Math.floor(track.samples.length * 0.02)]!
-  const [x, z] = offsetPoint(sample, -(sample.width + BARRIER.offset + 9))
-
-  const structure = new THREE.Mesh(
-    new THREE.BoxGeometry(11, 9, 120),
-    new THREE.MeshStandardMaterial({ color: 0x6d7076, roughness: 0.9 }),
-  )
-  // Raked back away from the circuit, like every grandstand ever built.
-  structure.rotation.z = -0.24
-  structure.position.set(x, 4.5, z)
-  structure.rotation.y = sample.heading
-
-  const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(14, 0.4, 124),
-    new THREE.MeshStandardMaterial({ color: 0x2f3237, roughness: 0.7, metalness: 0.4 }),
-  )
-  roof.position.set(x, 11.5, z)
-  roof.rotation.y = sample.heading
-
-  for (const mesh of [structure, roof]) {
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    group.add(mesh)
-  }
-  group.name = 'grandstand'
-  return group
 }
 
 export interface Trackside {
@@ -442,28 +416,34 @@ export interface Trackside {
   dispose: () => void
 }
 
-export function buildTrackside(track: TrackData): Trackside {
-  const objects: THREE.Object3D[] = [buildBarriers(track), ...buildTrees(track)]
+/**
+ * @param allowed Whether a tree may stand here: false over water and buildings.
+ */
+export function buildTrackside(
+  track: TrackData,
+  allowed: (x: number, z: number) => boolean = () => true,
+): Trackside {
+  const clearance = clearanceOf(track)
+  const objects = [
+    ...buildWalls(track),
+    ...buildLamps(track, clearance),
+    ...buildTrees(track, clearance, allowed),
+    buildBrakingBoards(track),
+  ]
+  return { objects, dispose: () => disposeAll(objects) }
+}
 
-  const stacks = buildTyreStacks(track)
-  if (stacks) objects.push(stacks)
-  const posts = buildMarshalPosts(track)
-  if (posts) objects.push(posts)
-  objects.push(buildGrandstand(track))
-
-  return {
-    objects,
-    dispose() {
-      for (const object of objects) {
-        object.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            child.geometry.dispose()
-            const material = child.material
-            if (Array.isArray(material)) for (const m of material) m.dispose()
-            else material.dispose()
-          }
-        })
+/** Free the geometry, materials and textures of everything under these objects. */
+export function disposeAll(objects: THREE.Object3D[]): void {
+  for (const object of objects) {
+    object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh || child instanceof THREE.Points)) return
+      child.geometry.dispose()
+      const materials = Array.isArray(child.material) ? child.material : [child.material]
+      for (const material of materials as (THREE.Material & { map?: THREE.Texture | null })[]) {
+        material.map?.dispose()
+        material.dispose()
       }
-    },
+    })
   }
 }

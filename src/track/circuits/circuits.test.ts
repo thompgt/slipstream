@@ -13,7 +13,11 @@ import { monza, monzaLayout } from './monza'
  * main straight, an AI that brakes for a corner that isn't there, a kink you can
  * feel but cannot see.
  */
-const describeCircuit = (name: string, build: () => ReturnType<typeof monza>, expectedLength: number): void => {
+const describeCircuit = (
+  name: string,
+  build: () => ReturnType<typeof monza>,
+  expectedLength: number,
+): void => {
   describe(name, () => {
     const track = build()
 
@@ -29,7 +33,9 @@ const describeCircuit = (name: string, build: () => ReturnType<typeof monza>, ex
         (sample) => sample.distance < 100 || sample.distance > track.length - 100,
       )
       for (const sample of seam) {
-        expect(Math.abs(sample.curvature), `at ${sample.distance.toFixed(0)}m`).toBeLessThan(1 / 200)
+        expect(Math.abs(sample.curvature), `at ${sample.distance.toFixed(0)}m`).toBeLessThan(
+          1 / 200,
+        )
       }
     })
 
