@@ -253,7 +253,7 @@ slipstream/
 ├── tsconfig.json
 ├── eslint.config.js           # ← the module table below, enforced
 ├── PLAN.md · ARCHITECTURE.md · STACK.md · CLAUDE.md
-├── .github/workflows/ci.yml · deploy.yml
+├── .github/workflows/ci.yml
 └── src/
     ├── main.ts                 # composition root — wires modules, owns nothing
     ├── core/

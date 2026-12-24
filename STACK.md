@@ -143,7 +143,10 @@ test is driving it.
 > errors, FPS > 30 after 3 seconds") if the deploy pipeline ever ships something broken.
 > Cheap insurance, but not worth setting up before it's needed.
 
-## Deploy — GitHub Pages + GitHub Actions
+## Deploy — GitHub Pages
+
+**Not automated.** The deploy workflow was removed on 2026-12-24, so the live site stays at the
+last published build until something publishes `dist/` again.
 
 The build is pure static files. Pages is free, needs no third-party account, lives beside
 the code, and the workflow is ~20 lines. Set it up in M0 so deployment is never a week-four
