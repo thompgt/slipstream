@@ -30,8 +30,9 @@ TypeScript · Vite · Three.js · custom vehicle physics · no install, static d
 > costs you the car, and putting it in the gravel costs you the lap.
 >
 > **The look.** ACES-tone-mapped, lit by a sun at a real time of day with soft shadows
-> under the car. The car itself is built to 2026 regulations — 5.6m long, 2.0m wide, 0.97m
-> tall on 18-inch wheels — with lofted bodywork, cambered wings, a halo and wishbones at
+> under the car. The car itself is 5.6m long, 2.0m wide and 0.97m tall on 18-inch wheels —
+> the 2026 rules are 10cm narrower, on a 3.4m wheelbase, and [PRD.md](PRD.md) covers the
+> rebuild — with lofted bodywork, cambered wings, a halo and wishbones at
 > each corner. Barriers, sponsor boards, tyre stacks, marshal posts and the Monza treeline
 > are generated from the same sample table as the road, because an empty ribbon of tarmac
 > reads as slow however fast you are actually going.
@@ -56,7 +57,7 @@ TypeScript · Vite · Three.js · custom vehicle physics · no install, static d
 > than a second a lap. Structures break on energy, so the harm goes as the square of
 > closing speed; a square hit tears at a wing and a scrape drags down the floor. What is
 > left is not a slower car but an unbalanced one — lose the front wing and it understeers
-> into everything while still doing 320 down the straight, lose the rear wing and it is
+> into everything while still flat out down the straight, lose the rear wing and it is
 > *quicker* on the straight and terrifying at Ascari.
 >
 > **Not there yet.** No other cars, no flags, no sectors on screen, and the damage is

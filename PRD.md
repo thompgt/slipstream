@@ -57,7 +57,10 @@ benchmarks that stepped `stepCar` directly. Figures below are measured unless ma
 
 ### 3.2 Problems, by severity
 
-**P0: broken now**
+**P0: broken when audited, all fixed on 2026-12-24 (phase 0)**
+
+The clutch and neutral gear named in #2 were not needed for the fix and move to phase 1.
+Live figures in this section describe the audited commit, not the current build.
 
 | #   | Problem                                   | Evidence                                                                                                                                             | Cause                                                                                     | Fix                                                                                                                           |
 | --- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -275,7 +278,7 @@ Each phase ends in something playable. Size is relative.
 
 | Phase                     | Contents                                                                             | Size | Exit test                                                                                            |
 | ------------------------- | ------------------------------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------- |
-| **0. Repair**             | Problems 1 to 4, dependency audit, doc corrections                                   | S    | Clean `npm ci`; live site updated; car stays still for 60s untouched; no false lap possible in tests |
+| **0. Repair (done)**      | Problems 1 to 4, dependency audit, doc corrections                                   | S    | Clean `npm ci`; live site updated; car stays still for 60s untouched; no false lap possible in tests |
 | **1. Drive it yourself**  | Manual gears, reverse, limiter, remappable controls, basic HUD, pause, engine sound  | M    | A full Monza lap using only manual shifts, debug panel closed                                        |
 | **2. The 2026 car**       | Per-wheel tyres, wheel spin, new power and dimensions, energy, active aero, assists  | L    | Section 5.1 table met; clean lap on keyboard with assists                                            |
 | **3. Greybox Singapore**  | Importer, per-node walls, elevation, sectors, lap validity, performance stress scene | L    | Scripted driver laps cleanly within 3% of target; walls match what is drawn                          |

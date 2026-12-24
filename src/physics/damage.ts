@@ -25,7 +25,7 @@
  * ## What a broken car feels like
  *
  * Not "slower". A lost front wing understeers into every corner while still
- * doing 320 down the straight, and a lost rear wing is *faster* on the straight
+ * flat out down the straight, and a lost rear wing is *faster* on the straight
  * and terrifying at Ascari. That asymmetry is the point — see `damagedAero`.
  */
 

@@ -27,8 +27,8 @@ description of what exists.
 - **Light like a broadcast.** Sun angle and colour temperature belong to a real time of
   day at a real circuit. Soft shadows under the cars, ambient occlusion in the cockpit
   and around bodywork, sharp speculars off carbon and paint.
-- **Real proportions.** A 2026 car is ~5.6m long, ~2.0m wide, ~0.97m tall on 18-inch
-  wheels. Track width, kerb height, barrier height, run-off distances, marshal post and
+- **Real proportions.** A 2026 car is ~1.9m wide on a 3.4m wheelbase, ~0.97m tall on 18-inch
+  wheels (the current model predates this: 2.0m and 3.6m, see `PRD.md`). Track width, kerb height, barrier height, run-off distances, marshal post and
   bridge spacing are all real dimensions, not eyeballed.
 - **The trackside sells the speed.** Kerbs, white lines, sponsor boards, tyre stacks,
   catch fencing, grandstands, trees. An empty ribbon of tarmac reads as slow no matter
