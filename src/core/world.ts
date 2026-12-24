@@ -83,6 +83,9 @@ export const createWallContact = (): WallContact => ({ depth: 0, normalX: 0, nor
  */
 export type WallQuery = (x: number, z: number, radius: number, out: WallContact) => boolean
 
+/** What is under one point on the road. Called once per contact patch per step. */
+export type SurfaceQuery = (x: number, z: number, out: SurfaceContact) => void
+
 /**
  * How broken each part of the car is: 0 is factory-fresh, 1 is gone.
  *

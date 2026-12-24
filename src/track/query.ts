@@ -34,6 +34,10 @@ export interface TrackPosition {
   /** Half-width of the racing surface here, m. */
   width: number
   surface: SurfaceType
+  /** Edge of the road to the wall on each side, m. */
+  wallLeft: number
+  wallRight: number
+  straightMode: boolean
   /** Index of the nearest sample, for callers that want the sample itself. */
   sampleIndex: number
 }
@@ -45,6 +49,9 @@ export const createTrackPosition = (): TrackPosition => ({
   curvature: 0,
   width: 0,
   surface: 'asphalt',
+  wallLeft: 0,
+  wallRight: 0,
+  straightMode: false,
   sampleIndex: 0,
 })
 
@@ -223,6 +230,9 @@ function describe(
   out.width = sample.width
   out.sampleIndex = sampleIndex
   out.surface = surfaceFor(sample, lateral)
+  out.wallLeft = sample.wallLeft
+  out.wallRight = sample.wallRight
+  out.straightMode = sample.straightMode
 
   return out
 }

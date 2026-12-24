@@ -19,9 +19,9 @@
  * not draw would give the car somewhere to escape that the player cannot see.
  */
 
-import type { WallContact, WallQuery } from '../core/world'
+import type { SurfaceContact, SurfaceQuery, WallContact, WallQuery } from '../core/world'
 import { barrierLateral } from './layout'
-import { createTrackPosition, locate, type TrackIndex } from './query'
+import { createTrackPosition, locate, surfaceDrag, surfaceGrip, type TrackIndex } from './query'
 
 /**
  * Build the barrier query for a circuit.
@@ -36,7 +36,8 @@ export function createWallQuery(index: TrackIndex): WallQuery {
   return (x: number, z: number, radius: number, out: WallContact): boolean => {
     locate(index, x, z, where)
 
-    const limit = barrierLateral(where.width)
+    const wall = where.lateralOffset < 0 ? where.wallLeft : where.wallRight
+    const limit = barrierLateral(where.width, wall)
     const depth = Math.abs(where.lateralOffset) + radius - limit
     if (depth <= 0) return false
 
@@ -51,5 +52,22 @@ export function createWallQuery(index: TrackIndex): WallQuery {
     out.normalX = -side * Math.cos(where.heading)
     out.normalZ = side * Math.sin(where.heading)
     return true
+  }
+}
+
+/**
+ * Build the per-wheel surface query.
+ *
+ * Asked four times a step, once per contact patch, so that two wheels on a kerb
+ * lose grip on one side of the car and not the other. Allocates nothing, for the
+ * same reason as the wall query above.
+ */
+export function createSurfaceQuery(index: TrackIndex): SurfaceQuery {
+  const where = createTrackPosition()
+
+  return (x: number, z: number, out: SurfaceContact): void => {
+    locate(index, x, z, where)
+    out.grip = surfaceGrip(where.surface)
+    out.drag = surfaceDrag(where.surface)
   }
 }

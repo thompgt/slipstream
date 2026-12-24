@@ -40,10 +40,15 @@ export const BARRIER_OFFSET = KERB_WIDTH + RUNOFF_WIDTH + BARRIER_STANDOFF
  * How far from the centreline the barrier face sits where the road's half-width
  * is `roadHalfWidth`.
  *
- * Unsigned — it is the same on both sides, and callers apply their own sign.
+ * `wall` is the distance from the edge of the road to the wall on the side being
+ * asked about. A street circuit has concrete a metre off the kerb on one side and
+ * an escape road on the other, so it is per side and per sample; the default is
+ * the uniform run-off of a permanent circuit.
+ *
+ * Unsigned: callers apply their own sign.
  * Taking the width rather than a sample lets the collision solver use the number
  * the position query already handed it, instead of going back to the table.
  */
-export function barrierLateral(roadHalfWidth: number): number {
-  return roadHalfWidth + BARRIER_OFFSET
+export function barrierLateral(roadHalfWidth: number, wall: number = BARRIER_OFFSET): number {
+  return roadHalfWidth + wall
 }

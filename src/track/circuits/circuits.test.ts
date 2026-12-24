@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { buildTrackIndex, createTrackPosition, locate } from '../query'
 import { pointAt } from '../spline'
 import { vec2 } from '../../core/math'
+import { barrierLateral } from '../layout'
+import { MARINA_BAY_CORNERS, marinaBay } from './marinaBay'
 import { monza, monzaLayout } from './monza'
 
 /**
@@ -80,6 +82,57 @@ const describeCircuit = (name: string, build: () => ReturnType<typeof monza>, ex
 }
 
 describeCircuit('Monza', monza, 5793)
+describeCircuit('Marina Bay', marinaBay, 4927)
+
+describe('Marina Bay layout', () => {
+  const track = marinaBay()
+
+  it('starts at the origin facing +z, where a reset puts the car', () => {
+    const start = track.samples[0]!
+    expect(Math.hypot(start.x, start.z)).toBeLessThan(0.5)
+    expect(Math.abs(start.heading)).toBeLessThan(0.02)
+  })
+
+  it('runs anticlockwise, as the real circuit does', () => {
+    const turn = track.samples.reduce((sum, s) => sum + s.curvature * track.spacing, 0)
+    expect((turn * 180) / Math.PI).toBeGreaterThan(-365)
+    expect((turn * 180) / Math.PI).toBeLessThan(-355)
+  })
+
+  it('turns each listed corner the way the table says', () => {
+    for (const corner of MARINA_BAY_CORNERS) {
+      const turn = track.samples
+        .filter((s) => s.distance >= corner.from && s.distance <= corner.to)
+        .reduce((sum, s) => sum + s.curvature * track.spacing, 0)
+      expect(turn * corner.side, `turn ${corner.number}`).toBeGreaterThan(0.3)
+    }
+  })
+
+  it('never puts a wall across another piece of road, or folds one through itself', () => {
+    const { samples } = track
+    // The worst case is found first and asserted once: an `expect` per pair is
+    // millions of them.
+    let fold = 0
+    let clearance = Infinity
+    for (let i = 0; i < samples.length; i += 2) {
+      const s = samples[i]!
+      for (const side of [-1, 1]) {
+        const lateral = side * barrierLateral(s.width, side < 0 ? s.wallLeft : s.wallRight)
+        // At 1 the wall reaches the centre of the corner and runs backwards.
+        fold = Math.max(fold, lateral * s.curvature)
+        const x = s.x + Math.cos(s.heading) * lateral
+        const z = s.z - Math.sin(s.heading) * lateral
+        for (let j = 0; j < samples.length; j += 2) {
+          const other = samples[j]!
+          const gap = Math.hypot(other.x - x, other.z - z) - other.width
+          if (gap < clearance) clearance = gap
+        }
+      }
+    }
+    expect(fold).toBeLessThan(0.9)
+    expect(clearance).toBeGreaterThan(0)
+  })
+})
 
 describe('Monza layout', () => {
   const layout = monzaLayout()

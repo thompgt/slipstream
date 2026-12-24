@@ -20,6 +20,7 @@
  */
 
 import type { Vec2 } from '../core/math'
+import { BARRIER_OFFSET } from './layout'
 
 /** What a car is driving on. Each has its own grip and drag in the physics step. */
 export type SurfaceType = 'asphalt' | 'kerb' | 'gravel' | 'grass' | 'concrete'
@@ -46,6 +47,11 @@ export interface TrackNode {
   kerbRight?: boolean
   runoffLeft?: RunoffKind
   runoffRight?: RunoffKind
+  /** Edge of the road to the face of the wall, m. Defaults to `BARRIER_OFFSET`. */
+  wallLeft?: number
+  wallRight?: number
+  /** Inside a zone where the wings may open (2026 Straight Mode). */
+  straightMode?: boolean
   /** Optional corner name, for the HUD and for readable circuit files. */
   name?: string
 }
@@ -76,6 +82,9 @@ export interface TrackSample {
   kerbRight: boolean
   runoffLeft: RunoffKind
   runoffRight: RunoffKind
+  wallLeft: number
+  wallRight: number
+  straightMode: boolean
 }
 
 export interface TrackData {
@@ -239,6 +248,9 @@ export function buildTrack(nodes: TrackNode[], options: TrackOptions): TrackData
       kerbRight: nearest.kerbRight ?? false,
       runoffLeft: nearest.runoffLeft ?? 'grass',
       runoffRight: nearest.runoffRight ?? 'grass',
+      wallLeft: lerp(n1.wallLeft ?? BARRIER_OFFSET, n2.wallLeft ?? BARRIER_OFFSET, blend),
+      wallRight: lerp(n1.wallRight ?? BARRIER_OFFSET, n2.wallRight ?? BARRIER_OFFSET, blend),
+      straightMode: nearest.straightMode ?? false,
     })
   }
 
