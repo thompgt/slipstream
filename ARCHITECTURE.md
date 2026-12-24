@@ -128,6 +128,10 @@ interface InputState {
   throttle: number // 0 .. 1
   brake: number // 0 .. 1
   handbrake: boolean
+  shiftUp: boolean // true for one step per press
+  shiftDown: boolean
+  boost: boolean
+  straightMode: boolean
 }
 ```
 

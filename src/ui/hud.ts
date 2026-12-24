@@ -70,12 +70,14 @@ export function createHud(parent: HTMLElement): Hud {
 
       instruments.box.hidden = !shown
       if (!shown) return
-      write(instruments.heading, `${car.gear}   ${Math.round(car.telemetry.speed * 3.6)}`)
+      write(instruments.heading, `${Math.round(car.telemetry.speed * 3.6)}`)
       const charge = Math.round((car.battery / BATTERY_CAPACITY) * 100)
       const wings = car.wings > 0.5 ? 'Straight Mode' : car.wingsAllowed ? 'Wings ready' : ''
       write(
         instruments.detail,
-        [`Battery ${charge}%`, car.input.boost ? 'Boost' : '', wings].filter(Boolean).join('\n'),
+        [`Gear ${car.gear}`, `Battery ${charge}%`, car.input.boost ? 'Boost' : '', wings]
+          .filter(Boolean)
+          .join('\n'),
       )
     },
   }

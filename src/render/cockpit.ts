@@ -13,8 +13,9 @@ import { merged, panel, plate, strut, tinted } from './shapes'
 /** Wheel hub, in the car's axes, and how far back its face leans. */
 const HUB = new THREE.Vector3(0, 0.555, 0.5)
 const RAKE = 0.34
-/** Radians the wheel turns at full lock. About what a real one does in a hairpin. */
-const TURN = 2.1
+/** Radians the wheel turns at full lock. A real one goes further, but past this the
+ * upper arm crosses the road from where the camera sits. */
+const TURN = 1.15
 /** Where each hand holds it, from the hub. */
 const GRIP = new THREE.Vector3(0.132, 0.004, -0.02)
 const ELBOW = new THREE.Vector3(0.215, 0.43, 0.02)

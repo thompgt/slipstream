@@ -83,11 +83,13 @@ export function createInputSampler(
   // tap can begin and end between two steps.
   let ups = 0
   let downs = 0
+  let opened = false
   let padUp = false
   let padDown = false
 
   const onDown = (e: KeyboardEvent): void => {
     held.add(e.code)
+    if ((KEYS.straightMode as readonly string[]).includes(e.code)) opened = true
     if (!e.repeat && (KEYS.shiftUp as readonly string[]).includes(e.code)) ups++
     if (!e.repeat && (KEYS.shiftDown as readonly string[]).includes(e.code)) downs++
     // Stop Space and the arrows from scrolling the page mid-corner.
@@ -143,7 +145,8 @@ export function createInputSampler(
       if (state.shiftUp) ups--
       if (state.shiftDown) downs--
       state.boost = padBoost || anyHeld(KEYS.boost)
-      state.straightMode = padStraight || anyHeld(KEYS.straightMode)
+      state.straightMode = padStraight || opened || anyHeld(KEYS.straightMode)
+      opened = false
 
       // Whichever device the driver actually touched this frame wins, so a
       // connected-but-idle pad doesn't lock out the keyboard.

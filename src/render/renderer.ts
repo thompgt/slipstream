@@ -78,6 +78,8 @@ const GRID_SPACING = GRID_SIZE / GRID_DIVISIONS
  */
 const SHADOW_EXTENT = 45
 const SHADOW_MAP_SIZE = 2048
+/** Furthest the chase camera may fall behind where it wants to be, m. */
+const MAX_LAG = 3.5
 
 export function createRenderer(canvasParent: HTMLElement, options: RendererOptions = {}): Renderer {
   const { track } = options
@@ -222,6 +224,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   const cameraTarget = new THREE.Vector3()
   const lookTarget = new THREE.Vector3()
   const cameraShake = new THREE.Vector3()
+  const lag = new THREE.Vector3()
   let cameraInitialised = false
   let lastFrameTime = performance.now()
 
@@ -357,6 +360,10 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
           // as a physics problem (PLAN.md, M1).
           const t = 1 - Math.exp(-rig.stiffness * dt)
           camera.position.lerp(cameraTarget, t)
+          // A spring's lag grows with speed without limit, and at 300kph this one
+          // left the car a dot in the distance.
+          lag.copy(camera.position).sub(cameraTarget).clampLength(0, MAX_LAG)
+          camera.position.copy(cameraTarget).add(lag)
         }
 
         // Vibration from what is under the tyres, added *after* the spring: a

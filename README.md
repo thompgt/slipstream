@@ -1,10 +1,10 @@
 # Slipstream
 
-A Formula 1 simulator that runs in the browser, built out in the open. The aim is the
-weight and feel of a real car, and — eventually — the component damage model the big F1
-games never quite commit to. What exists today is a car with a hand-rolled tyre model and
-a lap of Monza to drive it round. Damage is the destination, not a feature you can drive
-yet.
+A Formula 1 simulator that runs in the browser, built out in the open. You sit behind the
+visor of Charles Leclerc's 2026 Ferrari and drive Marina Bay at night, on a hand-written
+vehicle model.
+
+An unofficial fan project. Not affiliated with Formula 1, Ferrari or Charles Leclerc.
 
 TypeScript · Vite · Three.js · custom vehicle physics · no install, static deploy.
 
@@ -17,51 +17,30 @@ TypeScript · Vite · Three.js · custom vehicle physics · no install, static d
 ![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)
 ![ESLint](https://img.shields.io/badge/ESLint-4B32C3?style=for-the-badge&logo=eslint&logoColor=white)
 
-> **Status: M2 done — you can drive Monza.**
+> **Status: the driving is in, the racing is not.** See [PRD.md](PRD.md) for the plan.
 >
-> **The car (M1).** A Pacejka tyre curve, per-axle friction ellipse, load solved per wheel,
-> aero, and an 8-speed gearbox. You can provoke a slide and catch it, and trail braking
-> rotates the car — asserted as a regression test, not just claimed.
+> **The circuit.** The current 4.927km, 19-corner Marina Bay layout from a surveyed
+> centreline, floodlit, with walls, debris fence, braking boards, skyline and landmarks in
+> their real places. One sample table feeds the road you see, the walls you hit, the grip
+> under each tyre and the laps you are credited with. Track widths, kerbs and wall distances
+> are estimates.
 >
-> **The circuit (M2).** Monza is authored as straights and arcs, splined into an
-> evenly-sampled centreline, and queried in constant time for distance-along-lap, lateral
-> offset and surface. That one sample table feeds all three of: the road you see, the laps
-> you are credited with, and the grip under your tyres — so running wide onto the grass
-> costs you the car, and putting it in the gravel costs you the lap.
+> **The car.** 768kg plus fuel on a 3.4m wheelbase, with four tyres that each have their own
+> load, slip and surface. About 400kW of engine and up to 350kW of motor, fed by a battery
+> that runs flat if you let it. Eight gears you change yourself, and wings that open on the
+> straights. A scripted driver laps within 3% of the 2026 pole of 1:31.373 with traction
+> control and ABS on, and `npm run test` checks that it still does.
 >
-> **The look.** ACES-tone-mapped, lit by a sun at a real time of day with soft shadows
-> under the car. The car itself is 5.6m long, 2.0m wide and 0.97m tall on 18-inch wheels —
-> the 2026 rules are 10cm narrower, on a 3.4m wheelbase, and [PRD.md](PRD.md) covers the
-> rebuild — with lofted bodywork, cambered wings, a halo and wishbones at
-> each corner. Barriers, sponsor boards, tyre stacks, marshal posts and the Monza treeline
-> are generated from the same sample table as the road, because an empty ribbon of tarmac
-> reads as slow however fast you are actually going.
+> **The view.** From inside the helmet: your head is thrown about by the g-forces and looks
+> into corners, and the steering wheel carries a live dash. **C** cycles to the chase, T-cam
+> and halo cameras.
 >
-> The tarmac is grained by a procedural noise map shared with the terrain, tiled to a
-> whole number of laps so there is no seam at the line — flat vertex colour is one draw
-> call and it is also why the road used to read as painted card.
+> **The damage.** Hitting a wall takes the car apart aerodynamically. Lose the front wing and
+> it understeers; lose the rear and it is quicker in a straight line and terrifying in a
+> corner. It is not drawn on the bodywork yet.
 >
-> **The shots.** Three cameras on **C**: a sprung chase that lags on purpose, the T-cam on
-> the roll hoop, and the halo cam at the driver's eyeline. The onboard pair are bolted to
-> the bodywork, so the horizon tilts when the car does, and both pick up a vibration that
-> scales with speed, with how rough what you are driving on is, and with how hard you last
-> hit something.
->
-> **The walls.** The barriers are solid. They are tested at both axles rather than at the
-> centre of mass, so clipping one with the nose spins the car instead of stopping it square
-> — and they absorb rather than bounce, because a springy barrier is the fastest way to
-> make a game feel like a pinball table. Scraping along one scrubs your speed, the camera
-> takes the hit, and the wall is solved from the same number it is drawn from.
->
-> **The damage.** Hitting something takes the car apart, and it costs you the car rather
-> than a second a lap. Structures break on energy, so the harm goes as the square of
-> closing speed; a square hit tears at a wing and a scrape drags down the floor. What is
-> left is not a slower car but an unbalanced one — lose the front wing and it understeers
-> into everything while still flat out down the straight, lose the rear wing and it is
-> *quicker* on the straight and terrifying at Ascari.
->
-> **Not there yet.** No other cars, no flags, no sectors on screen, and the damage is
-> under the bodywork rather than on it. AI and race rules are next; see [PLAN.md](PLAN.md).
+> **Not there yet.** Sound, menus, other cars, tyre wear and temperature, fuel burn, visible
+> wheelspin and lock-ups, hills and banking, working mirrors.
 
 Play it: **<https://thompgt.github.io/slipstream/>**
 
@@ -72,13 +51,24 @@ npm install
 npm run dev
 ```
 
-Then open the printed URL. You start on the line at Monza, pointing up the main straight.
-Drive with **WASD** or the **arrow keys**, **space** for the handbrake, or plug in a
-gamepad. **C** cycles the cameras — chase, the T-cam on the roll hoop, and the halo cam at
-the driver's eyeline; the two onboard shots lean with the car and pick up the kerbs.
-**`** toggles the telemetry overlay — lap, current, last and best, plus how far
-round you are and what you are standing on. **R** puts you back on the line, and **T**
-opens the live tuning panel, where every slider changes the car on the next physics step.
+Then open the printed URL.
+
+| Action                | Keyboard        | Gamepad    |
+| --------------------- | --------------- | ---------- |
+| Steer                 | A / D or arrows | Left stick |
+| Throttle / brake      | W / S or arrows | RT / LT    |
+| Upshift / downshift   | E / Q           | A / X      |
+| Automatic gears       | G               |            |
+| Boost (hold)          | Shift           | B          |
+| Straight Mode         | Space           | RB         |
+| Traction control, ABS | H               |            |
+| Camera                | C               |            |
+| Restart               | R               |            |
+| Telemetry / tuning    | \` / T          |            |
+
+Gears start in automatic and both aids start on. Straight Mode opens only where the dash
+says READY and closes when you brake. A downshift that would over-rev is refused and the
+gear number turns red.
 
 ## Commands
 
@@ -123,3 +113,8 @@ runs in Node with no track at all, which is what keeps it testable.
 ## Licence
 
 MIT
+
+## Credits
+
+Marina Bay centreline adapted from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits)
+(MIT licence, Copyright (c) Tomislav Bacinger).

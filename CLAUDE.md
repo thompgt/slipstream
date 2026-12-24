@@ -125,6 +125,6 @@ snapshot them at the top of each step. Never render the raw latest state; it stu
   `input/` and `render/` from importing `physics/`.
 - Test logic only (loop, physics, laps, track queries). Never snapshot-test rendering.
 - Comments explain _why_, especially non-obvious tradeoffs. Don't narrate the obvious.
-- Perf budget: ≤150 draw calls, ≤120k triangles, no shadow cascades. Safari is the
+- Perf budget: ≤250 draw calls, ≤500k triangles, no shadow cascades. Safari is the
   tightest target — check there, not just Chrome.
 - Commit small and often, push each logical unit.

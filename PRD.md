@@ -2,6 +2,26 @@
 
 **Status:** draft for review · **Date:** 2026-12-24 · **Audited commit:** `0abbe0b`
 
+## Progress
+
+As of 2026-12-24, taken out of phase order at the owner's request (circuit, car, helmet view).
+
+**Done:** Marina Bay from survey data with walls per side; night lighting, city and
+landmarks; 2026 mass, dimensions, power, battery, Boost and Straight Mode; manual and
+automatic gears; four tyres with their own load, slip and surface; traction control and ABS;
+new car model; helmet view with live dash; basic lap-time display; scripted lap test.
+
+**Measured against section 5.1:** scripted lap within 3% of 1:31.373, but with both aids on
+rather than off. 0 to 200km/h is about 3.9s, quicker than the 4.5 to 5.0s aimed for. Peak
+cornering at 160km/h is about 3.2g, above the provisional 3g. No real telemetry was loaded:
+the tyre and aero figures were fitted to the lap time.
+
+**Also found and fixed:** the world was drawn as a mirror image, so right turned left.
+
+**Still open from phases 1 to 4:** wheel rotation (visible wheelspin and lock-up), neutral and
+clutch, remappable controls, pause, all sound, elevation in physics, sector validity on
+screen, skid marks, sparks and smoke, mirrors, and a frame-rate check on a reference laptop.
+
 ## 1. Summary
 
 Slipstream has a tested vehicle model, a good track pipeline and a clean architecture. It
