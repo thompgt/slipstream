@@ -95,6 +95,10 @@ export function stepCar(
   const lock = steering.maxAngle * (1 + (steering.highSpeedFactor - 1) * speedFactor)
   const delta = clamp(car.input.steer, -1, 1) * lock
 
+  // Direction of travel, for forces that oppose motion. Zeroed near a standstill
+  // so brakes and rolling resistance don't buzz the car back and forth.
+  const dir = u > 0.05 ? 1 : u < -0.05 ? -1 : 0
+
   // --- 2. drivetrain -----------------------------------------------------------
   updateGearbox(car, u, throttle, s, setup)
 
@@ -103,9 +107,12 @@ export function stepCar(
   const crankTorque = shifting ? 0 : engineTorque(car.rpm, setup) * throttle
   // Engine braking is proportional to revs, so it bites hardest in a low gear at
   // high rpm — exactly when you want it, on corner entry after a downshift.
+  //
+  // Signed by `dir`, because it is a resistance: applied as a plain rearward
+  // force it drove a parked car backwards, past 120kph if nobody touched a pedal.
   const brakingTorque = engine.engineBraking * (1 - throttle) * (car.rpm / engine.limiterRpm)
   let driveForce =
-    ((crankTorque - brakingTorque) * ratio * gearbox.efficiency) / chassis.wheelRadius
+    ((crankTorque - dir * brakingTorque) * ratio * gearbox.efficiency) / chassis.wheelRadius
 
   // Reverse: at a crawl with no throttle, the brake becomes reverse. Cheap, and
   // it means a spin doesn't end the run.
@@ -140,10 +147,6 @@ export function stepCar(
     surface *
     (handbrake ? tyres.handbrakeGrip : 1)
 
-  // Direction of travel, for forces that oppose motion. Zeroed near a standstill
-  // so brakes and rolling resistance don't buzz the car back and forth.
-  const dir = u > 0.05 ? 1 : u < -0.05 ? -1 : 0
-
   const brakeTotal = reversing ? 0 : brake * brakes.maxForce
   const brakeFront = brakeTotal * brakes.biasFront
   const brakeRear = brakeTotal * (1 - brakes.biasFront) + (handbrake ? brakes.handbrakeForce : 0)
@@ -167,9 +170,14 @@ export function stepCar(
   const slipFront = Math.atan2(v + distanceToFront * r, forward) - delta
   const slipRear = Math.atan2(v - distanceToRear * r, forward)
 
+  // A tyre that is not rolling makes no cornering force, but the softened slip
+  // angle above cannot tell: full lock at rest read as 24 degrees of slip and
+  // shoved a parked car sideways. Fully faded in by walking pace.
+  const rolling01 = Math.min(speed / 0.5, 1)
+
   // Negated: the tyre pushes back against its own slip.
-  const tyreFront = -tyreForce(slipFront, tyres) * lateralFront
-  const tyreRear = -tyreForce(slipRear, tyres) * lateralRear
+  const tyreFront = -tyreForce(slipFront, tyres) * lateralFront * rolling01
+  const tyreRear = -tyreForce(slipRear, tyres) * lateralRear * rolling01
 
   // Front forces are in the steered wheel's frame; rotate them into the body's.
   const sinD = Math.sin(delta)
@@ -207,6 +215,10 @@ export function stepCar(
 
   // Brakes stop the car; they don't reverse it.
   if (!reversing && dir !== 0 && Math.sign(u) !== dir && brake > 0 && throttle === 0) u = 0
+
+  // Nothing opposes motion below the `dir` threshold, so without this a car that
+  // coasts to a stop never quite does.
+  if (dir === 0 && throttle === 0 && brake === 0) u = 0
 
   // Near a standstill the slip-angle maths is meaningless, so bleed off sideways
   // motion instead of letting it ring. Exponential so it's timestep-independent.

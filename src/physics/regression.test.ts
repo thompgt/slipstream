@@ -166,7 +166,7 @@ describe('recovery and edge cases', () => {
     expect(speedKph(car)).toBeGreaterThan(30)
   })
 
-  it('stays finite steering at a standstill, and creeps only slowly', () => {
+  it('stays finite and stays put when steered at a standstill', () => {
     // The slip-angle maths is singular at rest; this is the guard on the
     // low-speed damping that stands in for it.
     const car = drive(createCar(0, true), { steer: 1 }, 5)
@@ -174,13 +174,26 @@ describe('recovery and edge cases', () => {
     expect(Number.isFinite(car.position.x)).toBe(true)
     expect(Number.isFinite(car.heading)).toBe(true)
 
-    // Known artifact, baseline ~12kph after 5s: with no clutch, engine braking
-    // is applied as a rear-axle force even at zero throttle and zero speed, so
-    // the car reverses itself into a slow circle instead of sitting still.
-    // Harmless today (you are always on a pedal), but it is a force that should
-    // not exist. The driveline phase of the four-wheel rewrite removes it by
-    // giving the engine its own angular state behind a clutch — expect this
-    // bound to drop to near zero then, and tighten it when it does.
-    expect(speedKph(car)).toBeLessThan(15)
+    // Was ~12kph after 5s: engine braking pushed rearward even at rest, so an
+    // untouched car reversed itself off the start line. It now opposes motion.
+    expect(speedKph(car)).toBeLessThan(0.1)
+  })
+
+  it('does not move for a minute with nobody on the pedals', () => {
+    const car = drive(createCar(0, true), {}, 60)
+
+    expect(Math.hypot(car.position.x, car.position.z)).toBeLessThan(0.01)
+  })
+
+  it('coasts to a complete stop from either direction', () => {
+    for (const speed of [10, -10]) {
+      const car = createCar(0, true)
+      car.velocity.z = speed
+      drive(car, {}, 60)
+
+      expect(speedKph(car)).toBe(0)
+      // Slowed down, rather than being pushed back the other way.
+      expect(Math.sign(car.position.z)).toBe(Math.sign(speed))
+    }
   })
 })
