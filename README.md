@@ -94,6 +94,8 @@ opens the live tuning panel, where every slider changes the car on the next phys
 
 ## Documentation
 
+- **[PRD.md](PRD.md)** — audit of the current build and the proposed next version: one 2026
+  Ferrari at Marina Bay. Draft, awaiting review.
 - **[PLAN.md](PLAN.md)** — milestones, definitions of done, risks, effort. Includes a
   reality check on the four-week scope.
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — module boundaries, data flow, state ownership,
