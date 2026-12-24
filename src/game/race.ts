@@ -12,6 +12,12 @@
  * routes through `lapDelta`, which resolves that to the short way round, so
  * there is exactly one place for the wraparound to be wrong.
  *
+ * `car.lap` and lap *times* are separate questions. The count follows every
+ * crossing of the line in either direction, because standings need it to. A time
+ * is only awarded for a lap that began at the line and passed both sector
+ * boundaries, in order, going forwards: otherwise rolling back over the line and
+ * driving off again is a six-second personal best.
+ *
  * All timing reads `world.time` — accumulated simulation time — never
  * `performance.now()`. The loop deliberately drops wall-clock time after a tab
  * switch, and a lap time must not notice.
@@ -59,17 +65,28 @@ interface Progress {
    * just driven there — and on a grid, that is every car but one.
    */
   located: boolean
+  /**
+   * Sector boundaries passed in order on this lap, or `null` for a lap that did
+   * not begin at the line and so can never be a timed one.
+   */
+  sectorsPassed: number | null
 }
+
+/** A car placed this close past the line, m, is starting a lap from it. */
+const START_TOLERANCE = 5
 
 const newProgress = (): Progress => ({
   position: createTrackPosition(),
   timing: { current: 0, last: null, best: null },
   lapStarted: 0,
   located: false,
+  sectorsPassed: null,
 })
 
 export function createRaceDirector(index: TrackIndex): RaceDirector {
-  const { length } = index.track
+  const { length, sectors } = index.track
+  // The first "boundary" is the line itself, which has its own handling.
+  const boundaries = sectors.slice(1)
   // Allocated on first sight of a car and reused — this runs at 60Hz per car.
   const progress = new Map<number, Progress>()
 
@@ -95,6 +112,7 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
         if (!state.located) {
           state.located = true
           state.lapStarted = world.time
+          state.sectorsPassed = where.distanceAlong <= START_TOLERANCE ? 0 : null
         } else {
           // `lapDelta` gives the short way round, so this is the unwrapped
           // distance the car would be at if the lap did not repeat. Below zero
@@ -103,13 +121,26 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
           const unwrapped =
             car.distanceAlongTrack + lapDelta(car.distanceAlongTrack, where.distanceAlong, length)
 
+          // Only the next boundary due can count, so going back for one that was
+          // missed, or meeting them out of order, earns nothing.
+          while (state.sectorsPassed !== null) {
+            const due = boundaries[state.sectorsPassed]
+            if (due === undefined || car.distanceAlongTrack >= due || unwrapped < due) break
+            state.sectorsPassed += 1
+          }
+
           if (unwrapped >= length) {
             car.lap += 1
-            state.timing.last = world.time - state.lapStarted
-            if (state.timing.best === null || state.timing.last < state.timing.best) {
+            const complete = state.sectorsPassed === boundaries.length
+            state.timing.last = complete ? world.time - state.lapStarted : null
+            if (
+              state.timing.last !== null &&
+              (state.timing.best === null || state.timing.last < state.timing.best)
+            ) {
               state.timing.best = state.timing.last
             }
             state.lapStarted = world.time
+            state.sectorsPassed = 0
           } else if (unwrapped < 0) {
             // Reversing over the line. The lap in progress is void either way,
             // so the clock restarts rather than resuming where it left off —
@@ -118,6 +149,7 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
             car.lap -= 1
             state.timing.last = null
             state.lapStarted = world.time
+            state.sectorsPassed = null
           }
         }
 
@@ -141,6 +173,7 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
       state.lapStarted = world.time
       state.timing.current = 0
       state.timing.last = null
+      state.sectorsPassed = null
       // `best` survives deliberately: a reset costs you the lap you were on, not
       // the one you already set.
     },

@@ -139,6 +139,40 @@ describe('lap timing', () => {
   })
 })
 
+describe('lap validity', () => {
+  const at = (fraction: number): void => moveTo(track.length * fraction)
+  const best = (): number | null | undefined => director.timing(car.id)?.best
+
+  it('awards no time for rolling back over the line and driving off again', () => {
+    moveTo(0)
+    at(0.98)
+    at(0.02)
+    expect(best()).toBe(null)
+  })
+
+  it('awards no time for a lap that started part-way round', () => {
+    at(0.2)
+    for (const fraction of [0.4, 0.7, 0.95, 0.02]) at(fraction)
+    expect(best()).toBe(null)
+
+    // But the next one, begun at the line, is a real lap.
+    for (const fraction of [0.3, 0.6, 0.9, 0.02]) at(fraction)
+    expect(best()).toBe(400)
+  })
+
+  it('awards no time for reversing a whole lap and nudging over the line', () => {
+    moveTo(0)
+    for (const fraction of [0.9, 0.6, 0.3, 0.05, 0.95, 0.02]) at(fraction)
+    expect(best()).toBe(null)
+  })
+
+  it('still times a lap with a spin that crosses a sector boundary twice', () => {
+    moveTo(0)
+    for (const fraction of [0.3, 0.4, 0.3, 0.4, 0.7, 0.9, 0.02]) at(fraction)
+    expect(best()).toBe(700)
+  })
+})
+
 describe('surface', () => {
   it('tells the car what it is standing on', () => {
     moveTo(0)
