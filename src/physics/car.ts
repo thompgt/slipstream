@@ -116,8 +116,12 @@ export function stepCar(
 
   // Reverse: at a crawl with no throttle, the brake becomes reverse. Cheap, and
   // it means a spin doesn't end the run.
-  const reversing = throttle === 0 && brake > 0 && u < 0.5
-  if (reversing) driveForce = -brakes.reverseForce * brake
+  //
+  // Bounded at both ends. Faster than `reverseSpeed` backwards — sent there by a
+  // spin or a barrier — the pedal has to slow the car rather than push it on,
+  // and the force fades over the last 1m/s so the two regimes don't chatter.
+  const reversing = throttle === 0 && brake > 0 && u < 0.5 && u > -brakes.reverseSpeed
+  if (reversing) driveForce = -brakes.reverseForce * brake * Math.min(brakes.reverseSpeed + u, 1)
 
   // --- 3. weight transfer ------------------------------------------------------
   // Solved per wheel, then summed back to axles for the tyre model below, which

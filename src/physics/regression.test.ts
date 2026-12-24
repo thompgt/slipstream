@@ -161,9 +161,24 @@ describe('recovery and edge cases', () => {
   it('reverses off the brake pedal from a standstill', () => {
     const car = drive(createCar(0, true), { throttle: 0, brake: 1 }, 3)
 
-    // Baseline 41.5kph, 17.5m travelled backwards.
+    // Was 41.5kph and still climbing; reverse now tops out just under 30.
     expect(car.position.z).toBeLessThan(-12)
-    expect(speedKph(car)).toBeGreaterThan(30)
+    expect(speedKph(car)).toBeGreaterThan(25)
+  })
+
+  it('runs out of reverse at about 30kph however long the pedal is held', () => {
+    const car = drive(createCar(0, true), { throttle: 0, brake: 1 }, 20)
+
+    expect(speedKph(car)).toBeGreaterThan(25)
+    expect(speedKph(car)).toBeLessThan(30)
+  })
+
+  it('brakes a car that is rolling backwards too fast', () => {
+    const car = createCar(0, true)
+    car.velocity.z = -30
+    drive(car, { throttle: 0, brake: 1 }, 3)
+
+    expect(speedKph(car)).toBeLessThan(30)
   })
 
   it('stays finite and stays put when steered at a standstill', () => {

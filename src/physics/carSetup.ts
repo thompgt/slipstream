@@ -168,6 +168,8 @@ export interface CarSetup {
     handbrakeForce: number
     /** Force applied when reversing off the brake pedal at a standstill, N. */
     reverseForce: number
+    /** Speed reverse runs out at, m/s. Past it the pedal is a brake again. */
+    reverseSpeed: number
   }
 
   suspension: SuspensionSetup
@@ -246,6 +248,8 @@ export const carSetup: CarSetup = {
     biasFront: 0.62,
     handbrakeForce: 9000,
     reverseForce: 3000,
+    // ~30kph. Enough to back out of a barrier, not a way to travel.
+    reverseSpeed: 8.3,
   },
 
   suspension: {
