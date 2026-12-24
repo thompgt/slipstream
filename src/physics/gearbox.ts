@@ -6,6 +6,9 @@
  * into the limiter, shifting while the clutch is already out) and those are much
  * easier to pin down in a unit test than by driving.
  *
+ * Automatic or sequential manual. In manual the box does what it is told, with one
+ * exception that real ones share: a downshift that would over-rev is refused.
+ *
  * No clutch or drivetrain inertia is modelled. The car is always in gear; a shift
  * is a torque cut of `shiftTime` seconds. For an arcade-sim that reads as a crisp
  * paddle shift, and it costs nothing.
@@ -20,6 +23,14 @@ export interface GearboxState {
   rpm: number
   /** Seconds of torque cut remaining. */
   shiftTimer: number
+  /** Seconds left to show that a downshift was refused. */
+  shiftRefused?: number
+}
+
+/** What the driver's paddles say this step. */
+export interface ShiftRequest {
+  up: boolean
+  down: boolean
 }
 
 /** Total reduction from crank to wheel for a gear. */
@@ -35,10 +46,13 @@ export function totalRatio(gear: number, setup: CarSetup): number {
  * "stalling" at a standstill, and it's the rev limiter.
  */
 export function engineRpm(forwardSpeed: number, gear: number, setup: CarSetup): number {
+  return clamp(roadRpm(forwardSpeed, gear, setup), setup.engine.idleRpm, setup.engine.limiterRpm)
+}
+
+/** The same without the clamp: what the engine would have to turn at. */
+export function roadRpm(forwardSpeed: number, gear: number, setup: CarSetup): number {
   const wheelRadPerSec = Math.abs(forwardSpeed) / setup.chassis.wheelRadius
-  const crankRadPerSec = wheelRadPerSec * totalRatio(gear, setup)
-  const rpm = (crankRadPerSec * 60) / (2 * Math.PI)
-  return clamp(rpm, setup.engine.idleRpm, setup.engine.limiterRpm)
+  return (wheelRadPerSec * totalRatio(gear, setup) * 60) / (2 * Math.PI)
 }
 
 /** Crank torque, Nm, linearly interpolated between curve points and flat beyond the ends. */
@@ -68,6 +82,8 @@ export function engineTorque(rpm: number, setup: CarSetup): number {
  * At most one shift per step, and none at all while a shift is in progress —
  * that timer is what stops the box from walking up three gears in three frames
  * when the revs spike.
+ *
+ * With `manual`, the revs are ignored and only the driver's request moves it.
  */
 export function updateGearbox(
   state: GearboxState,
@@ -75,11 +91,29 @@ export function updateGearbox(
   throttle: number,
   dtSeconds: number,
   setup: CarSetup,
+  manual?: ShiftRequest,
 ): void {
   const { gearbox: gb, engine } = setup
   state.gear = clamp(Math.round(state.gear), 1, gb.ratios.length)
 
-  if (state.shiftTimer > 0) {
+  if (state.shiftRefused) state.shiftRefused = Math.max(0, state.shiftRefused - dtSeconds)
+
+  if (manual) {
+    state.shiftTimer = Math.max(0, state.shiftTimer - dtSeconds)
+    // Not gated on the timer: a quick double tap is two gears, and dropping the
+    // second because the first is still going in is a lost input.
+    if (manual.up && state.gear < gb.ratios.length) {
+      state.gear += 1
+      state.shiftTimer = gb.shiftTime
+    } else if (manual.down && state.gear > 1) {
+      if (roadRpm(forwardSpeed, state.gear - 1, setup) < engine.limiterRpm) {
+        state.gear -= 1
+        state.shiftTimer = gb.shiftTime
+      } else {
+        state.shiftRefused = 0.4
+      }
+    }
+  } else if (state.shiftTimer > 0) {
     state.shiftTimer = Math.max(0, state.shiftTimer - dtSeconds)
   } else {
     const rpm = engineRpm(forwardSpeed, state.gear, setup)

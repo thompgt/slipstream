@@ -109,6 +109,8 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
         car.surface.grip = surfaceGrip(where.surface)
         car.surface.drag = surfaceDrag(where.surface)
 
+        car.wingsAllowed = where.straightMode
+
         if (!state.located) {
           state.located = true
           state.lapStarted = world.time

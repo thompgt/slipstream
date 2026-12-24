@@ -18,6 +18,13 @@ export interface InputState {
   /** 0 .. 1 */
   brake: number
   handbrake: boolean
+  /** True for exactly one step per press, so a tap is never lost or doubled. */
+  shiftUp: boolean
+  shiftDown: boolean
+  /** Held: deploy everything the battery is allowed to give. */
+  boost: boolean
+  /** Ask for the wings to open. They close by themselves. */
+  straightMode: boolean
 }
 
 export const createInputState = (): InputState => ({
@@ -25,6 +32,10 @@ export const createInputState = (): InputState => ({
   throttle: 0,
   brake: 0,
   handbrake: false,
+  shiftUp: false,
+  shiftDown: false,
+  boost: false,
+  straightMode: false,
 })
 
 /**
@@ -157,6 +168,16 @@ export const createTelemetry = (): CarTelemetry => ({
 })
 
 /**
+ * Driving aids. Explicit, separate, and shown to the player when they are on.
+ */
+export interface Assists {
+  automaticGears: boolean
+  /** Keeps back enough grip to steer with, on the throttle and on the brakes. */
+  tractionControl: boolean
+  antiLock: boolean
+}
+
+/**
  * Per-car state. `previous*` fields hold the pose from the last physics step so
  * `render/` can interpolate between steps — without them, motion micro-stutters.
  */
@@ -183,6 +204,20 @@ export interface Car {
   rpm: number
   /** Seconds of torque cut remaining after a shift. */
   shiftTimer: number
+  /** Counts down after a downshift that would have over-revved was refused, s. */
+  shiftRefused: number
+  assists: Assists
+
+  /** Energy store, J. */
+  battery: number
+  /** Electrical power now, W. Positive drives the car, negative is harvesting. */
+  electricPower: number
+  /** Wing position: 0 is Corner Mode, 1 is fully open Straight Mode. */
+  wings: number
+  /** Latched by the driver's request, dropped on the brakes or outside a zone. */
+  wingsRequested: boolean
+  /** Written by `game/`: is this part of the lap a Straight Mode zone? */
+  wingsAllowed: boolean
 
   /**
    * Body-frame longitudinal acceleration, m/s^2, from the previous step.
@@ -244,6 +279,9 @@ export interface Car {
   distanceAlongTrack: number
 }
 
+/** Usable swing of the 2026 energy store, J. Here because the dash reads it too. */
+export const BATTERY_CAPACITY = 4_000_000
+
 export function createCar(id: number, isPlayer = false): Car {
   return {
     id,
@@ -258,6 +296,13 @@ export function createCar(id: number, isPlayer = false): Car {
     gear: 1,
     rpm: 0,
     shiftTimer: 0,
+    shiftRefused: 0,
+    assists: { automaticGears: true, tractionControl: false, antiLock: false },
+    battery: BATTERY_CAPACITY,
+    electricPower: 0,
+    wings: 0,
+    wingsRequested: false,
+    wingsAllowed: true,
     longitudinalAccel: 0,
     lateralAccel: 0,
     surface: createSurfaceContact(),

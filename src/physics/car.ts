@@ -1,5 +1,5 @@
 /**
- * The 2D bicycle model.
+ * The vehicle model: one rigid body on four tyres.
  *
  * Pure functions over plain numbers — no Three.js, no DOM. That constraint is
  * what lets this run in Node under Vitest, and it is deliberate: importing a
@@ -8,11 +8,16 @@
  * Structure of a step:
  *
  *   1. resolve steering angle (speed-sensitive lock)
- *   2. gearbox + engine  -> longitudinal force at the rear axle
- *   3. weight transfer   -> vertical load per axle
- *   4. friction ellipse  -> how much lateral grip each axle has left
- *   5. slip angles       -> tyre curve -> lateral force per axle
+ *   2. gearbox, engine and motor -> longitudinal force at the rear wheels
+ *   3. weight transfer           -> vertical load on each wheel
+ *   4. friction circle           -> how much lateral grip each tyre has left
+ *   5. slip angles               -> tyre curve -> lateral force from each tyre
  *   6. integrate body-frame velocity and yaw, then convert back to world
+ *
+ * Each tyre has its own load, its own slip angle and its own piece of road, so
+ * two wheels on a kerb lose grip on one side and pull the car that way. What is
+ * not modelled is wheel rotation: a tyre asked for more than it has gives what it
+ * has, so there is no wheelspin or lock-up to see, only the grip they cost.
  *
  * Nothing in here scripts understeer or oversteer. They fall out of step 5: if
  * the front axle runs out of grip first the car pushes wide, if the rear does it
@@ -26,18 +31,35 @@
  */
 
 import { clamp } from '../core/math'
-import { createDamage, createTelemetry, type Car, type WallQuery } from '../core/world'
+import {
+  BATTERY_CAPACITY,
+  createDamage,
+  createSurfaceContact,
+  createTelemetry,
+  type Car,
+  type SurfaceQuery,
+  type WallQuery,
+} from '../core/world'
 import { carSetup, type CarSetup } from './carSetup'
 import { resolveWalls } from './collision'
 import { createAeroState, damagedAero } from './damage'
-import { engineTorque, totalRatio, updateGearbox } from './gearbox'
+import { engineTorque, roadRpm, totalRatio, updateGearbox, type ShiftRequest } from './gearbox'
+import { stepHybrid } from './hybrid'
 import { createWheelLoads, FL, FR, RL, RR, wheelLoads, type AxleLoads } from './suspension'
-import { axleGrip, tyreForce } from './tyre'
+import { gripCoefficient, tyreForce } from './tyre'
 
 /** Scratch, reused every step for every car — see the note in `suspension`. */
 const wheels = createWheelLoads()
 const loads: AxleLoads = { front: 0, rear: 0 }
 const aeroNow = createAeroState()
+const paddles: ShiftRequest = { up: false, down: false }
+const contacts = [0, 1, 2, 3].map(() => createSurfaceContact())
+
+/** Newtons each tyre can make this step. Scratch, like the loads. */
+const grips = [0, 0, 0, 0]
+
+const trackOf = (rear: boolean, setup: CarSetup): number =>
+  rear ? setup.suspension.trackRear : setup.suspension.trackFront
 
 /**
  * Advance one car by exactly `dt` ms.
@@ -52,12 +74,16 @@ const aeroNow = createAeroState()
  * passed in rather than read off the car, because a wall is the one thing that
  * cannot tolerate the one-step lag the surface accepts — at 90m/s, 16ms of stale
  * position is a metre and a half of bodywork already inside the barrier.
+ *
+ * `surfaces` answers for each contact patch. Without it every wheel is on whatever
+ * `car.surface` says.
  */
 export function stepCar(
   car: Car,
   dt: number,
   setup: CarSetup = carSetup,
   walls?: WallQuery,
+  surfaces?: SurfaceQuery,
 ): void {
   // Snapshot the pose the renderer will interpolate from.
   car.previousPosition.x = car.position.x
@@ -72,6 +98,16 @@ export function stepCar(
   // drag, the downforce figure on the overlay — reads this instead, so damage
   // reaches the tyres by the same path a setup change does.
   const aero = damagedAero(setup, car.damage, aeroNow)
+
+  // --- wings -------------------------------------------------------------------
+  // The driver opens them; the car closes them, on the brakes or at the end of the
+  // zone. Losing the downforce anywhere else is how you find the wall.
+  if (car.input.straightMode) car.wingsRequested = true
+  if (!car.wingsAllowed || car.input.brake > 0.05) car.wingsRequested = false
+  const travel = s / setup.aero.wingTime
+  car.wings = clamp(car.wings + (car.wingsRequested ? travel : -travel), 0, 1)
+  aero.downforce *= 1 + (setup.aero.openDownforce - 1) * car.wings
+  aero.drag *= 1 + (setup.aero.openDrag - 1) * car.wings
 
   // CG to each axle. Front load bias of 0.45 means the CG sits 0.45 of the
   // wheelbase ahead of the rear axle — closer to the rear, as it should be.
@@ -100,11 +136,21 @@ export function stepCar(
   const dir = u > 0.05 ? 1 : u < -0.05 ? -1 : 0
 
   // --- 2. drivetrain -----------------------------------------------------------
-  updateGearbox(car, u, throttle, s, setup)
+  paddles.up = car.input.shiftUp
+  paddles.down = car.input.shiftDown
+  updateGearbox(car, u, throttle, s, setup, car.assists.automaticGears ? undefined : paddles)
+
+  const reversing = throttle === 0 && brake > 0 && u < 0.5 && u > -brakes.reverseSpeed
+  const brakeTotal = reversing ? 0 : brake * brakes.maxForce
+  stepHybrid(car, throttle, brakeTotal * Math.abs(u) * 0.5, speed, s, setup)
 
   const ratio = totalRatio(car.gear, setup)
-  const shifting = car.shiftTimer > 0
-  const crankTorque = shifting ? 0 : engineTorque(car.rpm, setup) * throttle
+  // The limiter cuts everything. In manual that is where the car stays until the
+  // driver takes the next gear.
+  const cut = car.shiftTimer > 0 || roadRpm(u, car.gear, setup) >= engine.limiterRpm
+  const crankSpeed = (car.rpm * 2 * Math.PI) / 60
+  const motorTorque = Math.min(Math.max(car.electricPower, 0) / crankSpeed, setup.hybrid.maxTorque)
+  const crankTorque = cut ? 0 : engineTorque(car.rpm, setup) * throttle + motorTorque
   // Engine braking is proportional to revs, so it bites hardest in a low gear at
   // high rpm — exactly when you want it, on corner entry after a downshift.
   //
@@ -120,74 +166,119 @@ export function stepCar(
   // Bounded at both ends. Faster than `reverseSpeed` backwards — sent there by a
   // spin or a barrier — the pedal has to slow the car rather than push it on,
   // and the force fades over the last 1m/s so the two regimes don't chatter.
-  const reversing = throttle === 0 && brake > 0 && u < 0.5 && u > -brakes.reverseSpeed
   if (reversing) driveForce = -brakes.reverseForce * brake * Math.min(brakes.reverseSpeed + u, 1)
 
   // --- 3. weight transfer ------------------------------------------------------
-  // Solved per wheel, then summed back to axles for the tyre model below, which
-  // is still per axle. The sum is exactly what the old per-axle solve produced,
-  // because lateral transfer is antisymmetric within an axle — so this step
-  // changes nothing today. It is the scaffolding the per-wheel tyre model needs,
-  // and doing it first means the migration can be verified rather than felt.
   wheelLoads(car.longitudinalAccel, car.lateralAccel, speed, setup, wheels, aero)
   loads.front = wheels[FL] + wheels[FR]
   loads.rear = wheels[RL] + wheels[RR]
 
-  // --- 4. friction ellipse -----------------------------------------------------
-  // Grip is summed from the two wheels of each axle rather than taken from the
-  // axle total. Identical while `loadSensitivity` is zero; once it is not, an
-  // axle with its load piled onto one wheel has less grip than one carrying the
-  // same total evenly, which is what makes bar rates and roll centres matter.
-  //
-  // Surface scales both axles equally: with a 2D model the car is a point, so
-  // "two wheels on the grass" is not something this can express yet. It is the
-  // per-wheel tyre model that makes putting one side in the dirt different from
-  // putting all four there, and until then a shared multiplier is the honest
-  // approximation rather than a fudge.
-  const surface = car.surface.grip
-  const gripFront = axleGrip(wheels[FL], wheels[FR], tyres.peakGripFront, tyres) * surface
-  const gripRear =
-    axleGrip(wheels[RL], wheels[RR], tyres.peakGripRear, tyres) *
-    surface *
-    (handbrake ? tyres.handbrakeGrip : 1)
-
-  const brakeTotal = reversing ? 0 : brake * brakes.maxForce
-  const brakeFront = brakeTotal * brakes.biasFront
-  const brakeRear = brakeTotal * (1 - brakes.biasFront) + (handbrake ? brakes.handbrakeForce : 0)
-
-  // Clamp longitudinal force to what the tyre can actually put down. This is what
-  // makes a first-gear launch traction-limited rather than a rocket, and what
-  // makes locking the brakes cost you grip rather than stopping distance.
-  const fxFront = clamp(-dir * brakeFront, -gripFront, gripFront)
-  const fxRear = clamp(driveForce - dir * brakeRear, -gripRear, gripRear)
-
-  // Whatever the friction circle has left after longitudinal use. Braking hard in
-  // a straight line leaves nothing for turning; easing off returns it gradually —
-  // this term and the load transfer above are jointly what trail braking is.
-  const lateralFront = Math.sqrt(Math.max(0, gripFront * gripFront - fxFront * fxFront))
-  const lateralRear = Math.sqrt(Math.max(0, gripRear * gripRear - fxRear * fxRear))
-
-  // --- 5. slip angles and tyre forces -----------------------------------------
-  // Softened denominator: the true expression divides by forward speed, which is
-  // singular at rest. Below the threshold the low-speed damping below takes over.
-  const forward = Math.max(Math.abs(u), chassis.lowSpeedThreshold)
-  const slipFront = Math.atan2(v + distanceToFront * r, forward) - delta
-  const slipRear = Math.atan2(v - distanceToRear * r, forward)
-
+  // --- 4 and 5. each tyre ------------------------------------------------------
+  const sinD = Math.sin(delta)
+  const cosD = Math.cos(delta)
   // A tyre that is not rolling makes no cornering force, but the softened slip
-  // angle above cannot tell: full lock at rest read as 24 degrees of slip and
+  // angle below cannot tell: full lock at rest read as 24 degrees of slip and
   // shoved a parked car sideways. Fully faded in by walking pace.
   const rolling01 = Math.min(speed / 0.5, 1)
 
-  // Negated: the tyre pushes back against its own slip.
-  const tyreFront = -tyreForce(slipFront, tyres) * lateralFront * rolling01
-  const tyreRear = -tyreForce(slipRear, tyres) * lateralRear * rolling01
+  let bodyX = 0
+  let bodyY = 0
+  let moment = -chassis.yawDamping * r
+  let surfaceDragForce = 0
+  let gripFront = 0
+  let gripRear = 0
+  let tyreFront = 0
+  let tyreRear = 0
+  let fxFront = 0
+  let fxRear = 0
+  let slipFront = 0
+  let slipRear = 0
 
-  // Front forces are in the steered wheel's frame; rotate them into the body's.
-  const sinD = Math.sin(delta)
-  const cosD = Math.cos(delta)
-  const bodyFxFront = fxFront * cosD - tyreFront * sinD
-  const bodyFyFront = fxFront * sinD + tyreFront * cosD
+  // The differential sends torque where it can be used, so the drive is shared in
+  // proportion to grip. Both rear grips are needed before either rear wheel.
+  let rearShare = 0
+  for (let i = 0; i < 4; i++) {
+    const rear = i === RL || i === RR
+    const forwardOf = rear ? -distanceToRear : distanceToFront
+    const rightOf = ((i === FR || i === RR ? 1 : -1) * trackOf(rear, setup)) / 2
+    const contact = contacts[i]!
+    if (surfaces) {
+      surfaces(
+        car.position.x + sinH * forwardOf + cosH * rightOf,
+        car.position.z + cosH * forwardOf - sinH * rightOf,
+        contact,
+      )
+    } else {
+      contact.grip = car.surface.grip
+      contact.drag = car.surface.drag
+    }
+    const peak = rear ? tyres.peakGripRear : tyres.peakGripFront
+    const load = wheels[i]!
+    grips[i] =
+      load *
+      gripCoefficient(load, peak, tyres) *
+      contact.grip *
+      (rear && handbrake ? tyres.handbrakeGrip : 1)
+    if (rear) rearShare += grips[i]!
+    surfaceDragForce += contact.drag * load
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const rear = i === RL || i === RR
+    const forwardOf = rear ? -distanceToRear : distanceToFront
+    const rightOf = ((i === FR || i === RR ? 1 : -1) * trackOf(rear, setup)) / 2
+    const grip = grips[i]!
+
+    // Softened denominator: the true expression divides by forward speed, which is
+    // singular at rest. Below the threshold the damping further down takes over.
+    const forward = Math.max(Math.abs(u - r * rightOf), chassis.lowSpeedThreshold)
+    const slip = Math.atan2(v + forwardOf * r, forward) - (rear ? 0 : delta)
+    const curve = tyreForce(slip, tyres)
+
+    const braking =
+      (brakeTotal * (rear ? 1 - brakes.biasFront : brakes.biasFront)) / 2 +
+      (rear && handbrake ? brakes.handbrakeForce / 2 : 0)
+    const drive = rear && rearShare > 0 ? (driveForce * grip) / rearShare : 0
+    const wanted = drive - dir * braking
+
+    // Clamped to what the tyre can put down. With an aid on, enough is held back
+    // for the cornering the tyre is already being asked for.
+    const aided = wanted * dir < 0 ? car.assists.antiLock : car.assists.tractionControl
+    const room = aided ? grip * Math.sqrt(Math.max(1 - curve * curve, 0.04)) : grip
+    const fx = clamp(wanted, -room, room)
+
+    // Whatever the friction circle has left. Braking hard in a straight line
+    // leaves nothing for turning; easing off returns it gradually. This and the
+    // load transfer above are jointly what trail braking is.
+    const fy = -curve * Math.sqrt(Math.max(0, grip * grip - fx * fx)) * rolling01
+
+    // Front forces are in the steered wheel's frame; rotate them into the body's.
+    const x = rear ? fx : fx * cosD - fy * sinD
+    const y = rear ? fy : fx * sinD + fy * cosD
+    bodyX += x
+    bodyY += y
+    moment += forwardOf * y - rightOf * x
+
+    if (rear) {
+      gripRear += grip
+      tyreRear += fy
+      fxRear += fx
+      slipRear += slip / 2
+    } else {
+      gripFront += grip
+      tyreFront += fy
+      fxFront += fx
+      slipFront += slip / 2
+    }
+  }
+
+  // Power the tyres could not use was never sent: traction control trims the motor
+  // before the engine, so the charge stays in the battery.
+  if (car.assists.tractionControl && car.electricPower > 0 && driveForce > 0) {
+    const unused = clamp(1 - fxRear / driveForce, 0, 1)
+    car.battery = Math.min(car.battery + car.electricPower * unused * s, BATTERY_CAPACITY)
+    car.electricPower *= 1 - unused
+  }
 
   // --- resistances -------------------------------------------------------------
   const drag = aero.drag * speed
@@ -195,11 +286,10 @@ export function stepCar(
   // carry speed through a run-off and rejoin having lost only a little time;
   // scrubbing speed is what actually ends the lap, which is why the surface has
   // two numbers rather than one.
-  const rolling = dir * chassis.rollingResistance * car.surface.drag * (loads.front + loads.rear)
+  const rolling = dir * chassis.rollingResistance * surfaceDragForce
 
-  const forceX = bodyFxFront + fxRear - drag * u - rolling
-  const forceY = bodyFyFront + tyreRear - drag * v
-  const moment = distanceToFront * bodyFyFront - distanceToRear * tyreRear - chassis.yawDamping * r
+  const forceX = bodyX - drag * u - rolling
+  const forceY = bodyY - drag * v
 
   // --- 6. integrate ------------------------------------------------------------
   const accelX = forceX / chassis.mass
@@ -299,6 +389,11 @@ export function resetCar(car: Car): void {
   car.gear = 1
   car.rpm = 0
   car.shiftTimer = 0
+  car.shiftRefused = 0
+  car.battery = BATTERY_CAPACITY
+  car.electricPower = 0
+  car.wings = 0
+  car.wingsRequested = false
   car.longitudinalAccel = 0
   car.lateralAccel = 0
   car.lap = 0

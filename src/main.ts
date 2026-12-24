@@ -8,13 +8,13 @@
 
 import { inputFeel } from './core/feel'
 import { createLoop } from './core/loop'
-import { createWorld, createCar } from './core/world'
+import { BATTERY_CAPACITY, createWorld, createCar } from './core/world'
 import { createRaceDirector } from './game/race'
 import { createInputSampler } from './input'
 import { resetCar, stepCar } from './physics/car'
 import { carSetup } from './physics/carSetup'
 import { peakSlipAngle } from './physics/tyre'
-import { createWallQuery } from './track/barriers'
+import { createSurfaceQuery, createWallQuery } from './track/barriers'
 import { marinaBay } from './track/circuits/marinaBay'
 import { buildTrackIndex } from './track/query'
 import { cameraSetup } from './render/cameraSetup'
@@ -28,6 +28,10 @@ if (!debugElement) throw new Error('#debug element missing from index.html')
 const world = createWorld()
 const player = createCar(0, true)
 world.cars.push(player)
+// On by default: half a tonne of downforce and a thousand horsepower are not
+// drivable on a keyboard, where every press is a full pedal.
+player.assists.tractionControl = true
+player.assists.antiLock = true
 
 // Built once, at load. The circuit is handed to the two systems that need it
 // rather than parked on `World`: `core/` imports nothing, so it cannot name a
@@ -39,6 +43,7 @@ const race = createRaceDirector(trackIndex)
 // The barriers stop being scenery. Handed to the physics rather than read off
 // the car, because a wall cannot tolerate a step of lag — see `stepCar`.
 const walls = createWallQuery(trackIndex)
+const surfaces = createSurfaceQuery(trackIndex)
 
 const input = createInputSampler(window)
 const renderer = createRenderer(document.body, { track })
@@ -58,7 +63,7 @@ const loop = createLoop({
   step(dt) {
     const speed = Math.hypot(player.velocity.x, player.velocity.z)
     player.input = input.sample(dt / 1000, speed)
-    stepCar(player, dt, carSetup, walls)
+    stepCar(player, dt, carSetup, walls, surfaces)
     world.time += dt
     // After the car has moved, and before the next step reads the surface it
     // ended up on: laps, standings, and what is under the wheels.
@@ -78,6 +83,28 @@ const loop = createLoop({
 
     overlay.set('speed', `${(t.speed * 3.6).toFixed(0)} kph`)
     overlay.set('gear', `${t.gear}   ${t.rpm.toFixed(0)} rpm`)
+    overlay.set(
+      'aids (G/H)',
+      [
+        player.assists.automaticGears ? 'auto gears' : 'manual gears',
+        player.assists.tractionControl ? 'TC' : 'no TC',
+        player.assists.antiLock ? 'ABS' : 'no ABS',
+      ].join(', '),
+    )
+    overlay.set(
+      'battery',
+      `${((player.battery / BATTERY_CAPACITY) * 100).toFixed(0)}%   ${(
+        player.electricPower / 1000
+      ).toFixed(0)} kW${player.input.boost ? '   BOOST' : ''}`,
+    )
+    overlay.set(
+      'wings',
+      player.wings > 0.5
+        ? 'straight mode'
+        : player.wingsAllowed
+          ? 'corner mode (Space)'
+          : 'corner mode',
+    )
     overlay.set('slip F/R', `${degrees(t.slipAngleFront)} / ${degrees(t.slipAngleRear)}`)
     overlay.set(
       'limit F/R',
@@ -149,6 +176,12 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') restart()
   if (e.code === 'KeyT') toggleTuningPanel()
   if (e.code === 'KeyC') renderer.cycleView()
+  if (e.code === 'KeyG') player.assists.automaticGears = !player.assists.automaticGears
+  if (e.code === 'KeyH') {
+    const on = !player.assists.tractionControl
+    player.assists.tractionControl = on
+    player.assists.antiLock = on
+  }
 })
 
 // A known pose before the first frame is drawn. Deliberately no priming

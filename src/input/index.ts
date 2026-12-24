@@ -40,11 +40,22 @@ const KEYS = {
   right: ['ArrowRight', 'KeyD'],
   throttle: ['ArrowUp', 'KeyW'],
   brake: ['ArrowDown', 'KeyS'],
-  handbrake: ['Space'],
+  boost: ['ShiftLeft', 'ShiftRight'],
+  straightMode: ['Space'],
+  shiftUp: ['KeyE'],
+  shiftDown: ['KeyQ'],
 } as const
 
 /** Standard Gamepad mapping. */
-const PAD = { steerAxis: 0, brakeButton: 6, throttleButton: 7, handbrakeButton: 0 } as const
+const PAD = {
+  steerAxis: 0,
+  brakeButton: 6,
+  throttleButton: 7,
+  shiftUp: 0,
+  shiftDown: 2,
+  boost: 1,
+  straightMode: 5,
+} as const
 
 const clampUnit = (value: number): number => (value < -1 ? -1 : value > 1 ? 1 : value)
 
@@ -68,9 +79,17 @@ export function createInputSampler(
   const held = new Set<string>()
   const state = createInputState()
   let usingGamepad = false
+  // Presses since the last sample. Counted rather than read as held, because a
+  // tap can begin and end between two steps.
+  let ups = 0
+  let downs = 0
+  let padUp = false
+  let padDown = false
 
   const onDown = (e: KeyboardEvent): void => {
     held.add(e.code)
+    if (!e.repeat && (KEYS.shiftUp as readonly string[]).includes(e.code)) ups++
+    if (!e.repeat && (KEYS.shiftDown as readonly string[]).includes(e.code)) downs++
     // Stop Space and the arrows from scrolling the page mid-corner.
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
   }
@@ -101,25 +120,39 @@ export function createInputSampler(
       let padSteer = 0
       let padThrottle = 0
       let padBrake = 0
-      let padHandbrake = false
+      let padBoost = false
+      let padStraight = false
 
       if (pad) {
         padSteer = applyDeadzone(pad.axes[PAD.steerAxis] ?? 0, feel.deadzone)
         padThrottle = pad.buttons[PAD.throttleButton]?.value ?? 0
         padBrake = pad.buttons[PAD.brakeButton]?.value ?? 0
-        padHandbrake = pad.buttons[PAD.handbrakeButton]?.pressed ?? false
+        padBoost = pad.buttons[PAD.boost]?.pressed ?? false
+        padStraight = pad.buttons[PAD.straightMode]?.pressed ?? false
+        const up = pad.buttons[PAD.shiftUp]?.pressed ?? false
+        const down = pad.buttons[PAD.shiftDown]?.pressed ?? false
+        if (up && !padUp) ups++
+        if (down && !padDown) downs++
+        padUp = up
+        padDown = down
       }
+
+      // One per step: two quick taps are two gears, on consecutive steps.
+      state.shiftUp = ups > 0
+      state.shiftDown = !state.shiftUp && downs > 0
+      if (state.shiftUp) ups--
+      if (state.shiftDown) downs--
+      state.boost = padBoost || anyHeld(KEYS.boost)
+      state.straightMode = padStraight || anyHeld(KEYS.straightMode)
 
       // Whichever device the driver actually touched this frame wins, so a
       // connected-but-idle pad doesn't lock out the keyboard.
-      usingGamepad =
-        padSteer !== 0 || padThrottle > 0.02 || padBrake > 0.02 || padHandbrake
+      usingGamepad = padSteer !== 0 || padThrottle > 0.02 || padBrake > 0.02
 
       if (usingGamepad) {
         state.steer = clampUnit(padSteer)
         state.throttle = clampUnit(padThrottle)
         state.brake = clampUnit(padBrake)
-        state.handbrake = padHandbrake
         return state
       }
 
@@ -136,7 +169,6 @@ export function createInputSampler(
       const pedalStep = feel.pedalRate * dtSeconds
       state.throttle = moveToward(state.throttle, anyHeld(KEYS.throttle) ? 1 : 0, pedalStep)
       state.brake = moveToward(state.brake, anyHeld(KEYS.brake) ? 1 : 0, pedalStep)
-      state.handbrake = anyHeld(KEYS.handbrake)
 
       return state
     },

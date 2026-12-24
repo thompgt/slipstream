@@ -166,7 +166,8 @@ describe('resetCar', () => {
     // The NaN path returns from `stepCar` before `writeTelemetry`, so stale
     // telemetry after a reset reads as a hung game rather than a reset car.
     const car = createCar(0, true)
-    Object.assign(car.input, { throttle: 1, steer: 0.2 })
+    // Part throttle: flat out with no traction control this car spins.
+    Object.assign(car.input, { throttle: 0.4, steer: 0.1 })
     for (let i = 0; i < 300; i++) stepCar(car, FIXED_DT, carSetup)
     expect(car.telemetry.speed).toBeGreaterThan(10)
     expect(car.telemetry.loadFront).toBeGreaterThan(0)

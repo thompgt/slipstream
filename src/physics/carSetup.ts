@@ -102,7 +102,7 @@ export interface CarSetup {
     /** Front axle to rear axle, m. */
     wheelbase: number
     /**
-     * Overall bodywork width, m — 2026 regulations put it at 2.0.
+     * Overall bodywork width, m — 2026 regulations put it at 1.9.
      *
      * The tyre model never sees this; a bicycle model has no width. It exists
      * because the barriers stop the bodywork rather than the centreline, so the
@@ -183,6 +183,24 @@ export interface CarSetup {
     balanceFront: number
     /** Drag = coefficient * speed^2, N. */
     drag: number
+    /** What is left of each with the wings fully open (Straight Mode). */
+    openDownforce: number
+    openDrag: number
+    /** Seconds for the flaps to travel. */
+    wingTime: number
+  }
+
+  hybrid: {
+    /** Regulation ceiling on motor power either way, W. */
+    maxPower: number
+    /** What it deploys without the driver holding Boost, W. */
+    normalPower: number
+    /** The motor cannot out-torque this at the crank, Nm. */
+    maxTorque: number
+    /** Banked from the engine while the driver is off the throttle, W. */
+    chargePower: number
+    /** Fraction of braking energy that reaches the battery. */
+    recovery: number
   }
 
   steering: {
@@ -199,53 +217,60 @@ export interface CarSetup {
 }
 
 /**
- * Baseline setup. Broadly F1-shaped: ~740kg, ~640hp, heavy downforce.
+ * The 2026 car.
  *
- * These are a starting point for tuning, not a target — the numbers that matter
- * are the ones that make the car fun, and those are found by driving.
+ * Fixed by the regulations: 768kg minimum mass with driver, 3.4m wheelbase, 1.9m
+ * width, about 400kW of combustion and up to 350kW of electric power. The rest
+ * (aero, tyres, inertia) is published nowhere and is fitted to what the car does:
+ * top speed, braking, cornering, and a scripted lap against the real 2026
+ * Singapore pole. `calibration.test.ts` holds it to those.
  */
 export const carSetup: CarSetup = {
   chassis: {
-    mass: 740,
-    yawInertia: 900,
-    wheelbase: 3.6,
-    width: 2.0,
+    // Minimum weight plus a qualifying load of fuel.
+    mass: 778,
+    yawInertia: 960,
+    wheelbase: 3.4,
+    width: 1.9,
     frontWeightBias: 0.45,
-    cgHeight: 0.3,
-    wheelRadius: 0.33,
-    rollingResistance: 0.015,
-    yawDamping: 900,
+    cgHeight: 0.29,
+    wheelRadius: 0.355,
+    rollingResistance: 0.013,
+    yawDamping: 1200,
     lowSpeedThreshold: 3,
     lowSpeedDamping: 6,
   },
 
   engine: {
-    idleRpm: 3000,
-    limiterRpm: 15000,
+    idleRpm: 4000,
+    limiterRpm: 12800,
+    // 400kW from 10500rpm, where the fuel flow limit bites: past it torque falls
+    // as fast as revs rise.
     torqueCurve: [
-      { rpm: 3000, torque: 220 },
-      { rpm: 6000, torque: 320 },
-      { rpm: 9000, torque: 380 },
-      { rpm: 11500, torque: 400 },
-      { rpm: 13000, torque: 385 },
-      { rpm: 15000, torque: 310 },
+      { rpm: 4000, torque: 255 },
+      { rpm: 6000, torque: 315 },
+      { rpm: 8000, torque: 350 },
+      { rpm: 10500, torque: 364 },
+      { rpm: 11500, torque: 332 },
+      { rpm: 12800, torque: 290 },
     ],
     engineBraking: 45,
   },
 
   gearbox: {
-    ratios: [3.2, 2.55, 2.1, 1.78, 1.53, 1.33, 1.16, 1.0],
-    finalDrive: 6.3,
-    efficiency: 0.92,
-    upshiftRpm: 14200,
-    downshiftRpm: 9000,
-    shiftTime: 0.05,
-    downshiftSafety: 0.95,
+    // 8th runs to about 350kph at the limiter, 1st to about 105.
+    ratios: [3.35, 2.52, 2.01, 1.68, 1.44, 1.26, 1.12, 1.0],
+    finalDrive: 4.92,
+    efficiency: 0.95,
+    upshiftRpm: 12300,
+    downshiftRpm: 8300,
+    shiftTime: 0.04,
+    downshiftSafety: 0.97,
   },
 
   brakes: {
-    maxForce: 24000,
-    biasFront: 0.62,
+    maxForce: 33000,
+    biasFront: 0.6,
     handbrakeForce: 9000,
     reverseForce: 3000,
     // ~30kph. Enough to back out of a barrier, not a way to travel.
@@ -262,8 +287,9 @@ export const carSetup: CarSetup = {
     antiRollRear: 78000,
     rollCentreFront: 0.035,
     rollCentreRear: 0.055,
+    // Overall width less one 280mm front or 375mm rear tyre.
     trackFront: 1.62,
-    trackRear: 1.58,
+    trackRear: 1.525,
   },
 
   tyres: {
@@ -274,32 +300,34 @@ export const carSetup: CarSetup = {
     stiffness: 11,
     shape: 1.6,
     curvature: 0.4,
-    // Raised 8% from the values the per-axle model was tuned with. Load
-    // sensitivity costs the car grip everywhere it matters — cornering loads are
-    // well above `nominalLoad` once downforce arrives — so peak grip was
-    // re-solved to put the car back on its measured envelope rather than
-    // accepting a slower one. That calibration is why the regression bands did
-    // not have to move.
-    peakGripFront: 1.674,
-    peakGripRear: 1.75,
+    peakGripFront: 2.02,
+    peakGripRear: 2.1,
     handbrakeGrip: 0.45,
     /**
-     * Conservative on purpose. Real slicks sit nearer 0.15-0.30, but the rest of
-     * the model is not yet ready to absorb that: with per-axle tyre forces and
-     * instant load transfer, a strong value makes the car snap at the limit
-     * rather than slide. Raise it as per-wheel slip and suspension lag land.
+     * Conservative on purpose. Real slicks sit nearer 0.15-0.30, but with load
+     * transfer that is instant rather than damped, a strong value makes the car
+     * snap at the limit instead of slide.
      */
     loadSensitivity: 0.08,
-    // Static load on one corner, ~1815N, rounded — so `peakGrip` keeps its plain
-    // meaning of "grip at rest", and load sensitivity only takes grip away as
-    // downforce and weight transfer pile on.
-    nominalLoad: 1800,
+    // Static load on one corner, rounded, so `peakGrip` means "grip at rest".
+    nominalLoad: 1900,
   },
 
   aero: {
-    downforce: 1.6,
-    balanceFront: 0.45,
-    drag: 1.0,
+    downforce: 3.2,
+    balanceFront: 0.44,
+    drag: 0.92,
+    openDownforce: 0.55,
+    openDrag: 0.56,
+    wingTime: 0.35,
+  },
+
+  hybrid: {
+    maxPower: 350_000,
+    normalPower: 250_000,
+    maxTorque: 480,
+    chargePower: 300_000,
+    recovery: 0.95,
   },
 
   steering: {
