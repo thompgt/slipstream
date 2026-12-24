@@ -25,26 +25,33 @@ import {
   cameraPose,
   cameraUp,
   fovFor,
-  nextView,
   rigFor,
   shakeAmount,
   shakeOffset,
+  CAMERA_VIEWS,
   type CameraRig,
   type CameraView,
 } from './cameras'
 import { buildCity } from './city'
 import { createGlow } from './glow'
+import { buildVisor, createHead } from './helmetCam'
+import { createPacer } from './pacing'
 import { buildReflections, buildSky, floodDirection, FLOOD, SKY } from './sky'
 import { disposeGrain, groundGrain, sharpenGrain } from './surfaceTexture'
 import { buildGridPaint, buildKerbs, buildTrackMesh, trackBounds } from './trackMesh'
 import { buildTrackside, disposeAll } from './trackside'
+
+/** Inside the helmet, or one of the broadcast cameras. */
+export type View = 'helmet' | CameraView
+
+const VIEWS: readonly View[] = ['helmet', ...CAMERA_VIEWS]
 
 export interface Renderer {
   /** @param alpha 0..1 interpolation between the previous and current physics state. */
   draw: (world: World, alpha: number) => void
   resize: () => void
   /** Switch to the next broadcast camera and report which one it is. */
-  cycleView: () => CameraView
+  cycleView: () => View
   /** Which camera is live, for the overlay. */
   view: () => CameraRig
   dispose: () => void
@@ -209,6 +216,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   stage.add(car)
 
   const glow = createGlow(renderer, scene, camera)
+  const pace = createPacer(renderer.getPixelRatio())
 
   // Camera state, render-side only. Starts behind the car's spawn pose.
   const cameraTarget = new THREE.Vector3()
@@ -217,7 +225,17 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   let cameraInitialised = false
   let lastFrameTime = performance.now()
 
-  let view: CameraView = 'chase'
+  let view: View = 'helmet'
+  const head = createHead()
+  const visor = buildVisor()
+  scene.add(visor.mesh)
+  const showView = (): void => {
+    const inside = view === 'helmet'
+    visor.mesh.visible = inside
+    carMesh.helmet.visible = !inside
+    carMesh.fadePillar(inside)
+  }
+  showView()
   // Reused, not rebuilt each frame: a fresh object per frame at 60Hz is the GC
   // pressure `World` is kept plain and mutable to avoid.
   const carPose = { x: 0, z: 0, heading: 0, pitch: 0, roll: 0 }
@@ -252,6 +270,11 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         // different rates, and coupling them would put framerate into the sim.
         const dt = Math.min((now - lastFrameTime) / 1000, 0.1)
         lastFrameTime = now
+        const sharpness = pace(dt)
+        if (sharpness !== null) {
+          renderer.setPixelRatio(sharpness)
+          glow.resize()
+        }
 
         // Interpolate between the last two physics states rather than snapping to
         // the latest — steps and refreshes drift, and snapping reads as stutter.
@@ -288,6 +311,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         pitch = approach(pitch, attitude.pitch, carMotion.attitudeStiffness, dt)
         roll = approach(roll, attitude.roll, carMotion.attitudeStiffness, dt)
         carMesh.body.rotation.set(pitch, 0, roll)
+        carMesh.cockpit.update(player, dt)
+        carMesh.setWings(player.wings)
+        carMesh.setRainLight(player.electricPower < -1000 && elapsed % 0.25 < 0.14 ? 1 : 0)
 
         if (!track) {
           // Snap the grid in whole squares so the reference lines never appear
@@ -298,7 +324,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
           ground.position.z = grid.position.z
         }
 
-        const rig = rigFor(view, tuning)
+        const inside = view === 'helmet'
+        const rig = inside ? head.update(player, dt) : rigFor(view as CameraView, tuning)
+        if (inside) visor.update(player, dt)
         // The onboard rigs ride the body, so they get the smoothed lean the
         // bodywork is already using rather than the solver's raw accelerations.
         carPose.x = x
@@ -309,6 +337,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         cameraPose(rig, carPose, cameraTarget, lookTarget)
         // Set before `lookAt`, which reads it to build the view matrix.
         cameraUp(rig, carPose, camera.up)
+        if (inside) head.tilt(camera.up, heading)
         // Out of the simulation's axes and into the renderer's. See `stage`.
         cameraTarget.x *= -1
         lookTarget.x *= -1
@@ -364,13 +393,14 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     },
     resize,
     cycleView() {
-      view = nextView(view)
+      view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length] ?? 'helmet'
+      showView()
       // Cut, don't sweep: letting the chase spring travel from the roll hoop to
       // nine metres behind the car turns a camera change into a fly-by.
       cameraInitialised = false
       return view
     },
-    view: () => rigFor(view, tuning),
+    view: () => (view === 'helmet' ? head.rig : rigFor(view, tuning)),
     dispose() {
       // The circuit is the one large allocation here — a few megabytes of
       // buffers that the GPU keeps until it is told otherwise.
@@ -385,6 +415,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       city?.dispose()
       reflections.dispose()
       glow.dispose()
+      visor.dispose()
       renderer.dispose()
       renderer.domElement.remove()
     },

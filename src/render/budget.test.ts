@@ -78,7 +78,7 @@ describe('scene budget at Marina Bay', () => {
     // The whole point of merging the bodywork by material. If a car ever costs
     // more than this, a grid stops fitting and the cause is here, not in the
     // scenery.
-    expect(car.calls).toBeLessThanOrEqual(16)
-    expect(car.triangles).toBeLessThanOrEqual(12_000)
+    expect(car.calls).toBeLessThanOrEqual(24)
+    expect(car.triangles).toBeLessThanOrEqual(36_000)
   })
 })

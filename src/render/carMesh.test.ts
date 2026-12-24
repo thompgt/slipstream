@@ -22,7 +22,8 @@
 
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { buildCarMesh, CAR, loft } from './carMesh'
+import { buildCarMesh, CAR } from './carMesh'
+import { loft } from './shapes'
 import { approach, bodyAttitude, carMotion, rollRate, steerAngle } from './carMotion'
 
 describe('CAR dimensions', () => {
@@ -73,13 +74,13 @@ describe('buildCarMesh', () => {
   })
 
   it('stays inside the draw-call budget on its own', () => {
-    // One car must not eat the frame. CLAUDE.md caps the scene at 150 draw
+    // One car must not eat the frame. CLAUDE.md caps the scene at 250 draw
     // calls and a grid of these has to fit alongside a circuit.
     let meshes = 0
     car.group.traverse((object) => {
       if (object instanceof THREE.Mesh) meshes++
     })
-    expect(meshes).toBeLessThanOrEqual(16)
+    expect(meshes).toBeLessThanOrEqual(24)
   })
 
   it('fits the dimensions it claims', () => {

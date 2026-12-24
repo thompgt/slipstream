@@ -6,6 +6,7 @@
  * (ARCHITECTURE.md).
  */
 
+import { createDriver, type Driver } from './ai/driver'
 import { inputFeel } from './core/feel'
 import { createLoop } from './core/loop'
 import { BATTERY_CAPACITY, createWorld, createCar } from './core/world'
@@ -13,6 +14,7 @@ import { createRaceDirector } from './game/race'
 import { createInputSampler } from './input'
 import { resetCar, stepCar } from './physics/car'
 import { carSetup } from './physics/carSetup'
+import { driverLimits } from './physics/limits'
 import { peakSlipAngle } from './physics/tyre'
 import { createSurfaceQuery, createWallQuery } from './track/barriers'
 import { marinaBay } from './track/circuits/marinaBay'
@@ -20,6 +22,7 @@ import { buildTrackIndex } from './track/query'
 import { cameraSetup } from './render/cameraSetup'
 import { createRenderer } from './render/renderer'
 import { createDebugOverlay } from './ui/debugOverlay'
+import { createHud } from './ui/hud'
 import { createTuningPanel, type TuningPanel } from './ui/tuningPanel'
 
 const debugElement = document.getElementById('debug')
@@ -48,6 +51,9 @@ const surfaces = createSurfaceQuery(trackIndex)
 const input = createInputSampler(window)
 const renderer = createRenderer(document.body, { track })
 const overlay = createDebugOverlay(debugElement)
+// Tuning telemetry, not a dashboard. Backquote brings it back.
+overlay.toggle()
+const hud = createHud(document.body)
 
 const degrees = (radians: number): string => `${((radians * 180) / Math.PI).toFixed(1)}°`
 
@@ -59,10 +65,14 @@ const lapTime = (ms: number | null): string => {
   return `${minutes}:${seconds.toFixed(3).padStart(6, '0')}`
 }
 
+// Set from the console in development to have the car drive itself. See the end.
+let autopilot: Driver | null = null
+
 const loop = createLoop({
   step(dt) {
     const speed = Math.hypot(player.velocity.x, player.velocity.z)
     player.input = input.sample(dt / 1000, speed)
+    if (autopilot) Object.assign(player.input, autopilot(player))
     stepCar(player, dt, carSetup, walls, surfaces)
     world.time += dt
     // After the car has moved, and before the next step reads the surface it
@@ -136,6 +146,15 @@ const loop = createLoop({
     }
 
     overlay.update(stats)
+    hud.update({
+      car: player,
+      // From inside the helmet the dash already says all of this.
+      instruments: renderer.view().label !== 'helmet',
+      lap: player.lap,
+      current: lapTime(timing?.current ?? null),
+      last: lapTime(timing?.last ?? null),
+      best: lapTime(timing?.best ?? null),
+    })
   },
 })
 
@@ -193,4 +212,9 @@ restart()
 loop.start()
 
 // For looking at the circuit from a script or the console. Stripped from builds.
-if (import.meta.env.DEV) Object.assign(window, { slipstream: { world, player, track, renderer } })
+if (import.meta.env.DEV) {
+  const drive = (on = true): void => {
+    autopilot = on ? createDriver(track, driverLimits(carSetup)) : null
+  }
+  Object.assign(window, { slipstream: { world, player, track, renderer, drive } })
+}

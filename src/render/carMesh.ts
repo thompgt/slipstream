@@ -1,744 +1,626 @@
 /**
- * The car, at the size a Formula 1 car actually is.
+ * The 2026 Ferrari.
  *
- * What this replaces was five boxes, and its own comment said so: "a crude
- * open-wheeler silhouette ... enough shape to read yaw at a glance, which is all
- * a placeholder needs to do". That was the right call while the question being
- * answered was whether the handling was any good. It is the wrong thing to ship
- * to someone who was promised a Formula 1 car.
+ * The strongest cue that something is a real racing car and not a toy is that it
+ * is long and low, so every number in `CAR` is a regulation dimension and the
+ * bodywork is drawn around them. The shapes are ours: the proportions, the glossy
+ * red with white around the cockpit and engine cover, and the serrated fin follow
+ * the real car, and there are no sponsors on it because their marks are not ours
+ * to publish.
  *
- * ## Proportions are not eyeballed
- *
- * Every number in `CAR` below is a real 2026-regulation dimension, and CLAUDE.md
- * asks for exactly that. This matters more than it sounds like it should: the
- * single strongest cue that something is a real racing car rather than a toy is
- * that it is *long and low* — 5.6m long and 0.97m tall is a ratio of nearly six
- * to one, and a placeholder built by eye is never that extreme, because it looks
- * wrong in isolation and only looks right next to a road and a driver.
- *
- * ## How the shapes are made
- *
- * Bodywork is **lofted**, not assembled from primitives. A loft takes a series of
- * cross-sections along the car's length and skins them, which is roughly how the
- * real thing is designed and is the only cheap way to get the two curves that
- * matter: the nose tapering to a point, and the "coke bottle" where the bodywork
- * pulls in behind the sidepods to feed the rear wing. Boxes cannot express
- * either, and their absence is most of why a primitive car reads as a brick.
- *
- * Each section is a **superellipse** rather than a circle or a rectangle. One
- * exponent takes it continuously from an ellipse to a rounded rectangle, so the
- * round nose, the squared-off sidepod and the flat-bottomed floor are all the
- * same code with a different number.
- *
- * Wings are extruded cambered aerofoils — thick at the leading edge, sharp at the
- * trailing edge, bowed downward because they make downforce. A flat plate at an
- * angle would be cheaper and reads as cardboard from any angle but side-on.
- *
- * ## Draw calls
- *
- * The perf budget in CLAUDE.md (≤150 draw calls) is the one thing that does not
- * bend, and a car assembled part-by-part would spend forty of them on its own.
- * So the bodywork is built as loose geometries, bucketed by material, and merged
- * into one mesh per material — four for the whole body. Only the wheels stay
- * separate, because they have to steer and spin independently. That is 12 draw
- * calls per car, which leaves room for a full grid later.
+ * Parts that share a material are merged into one mesh, because draw calls are the
+ * budget that runs out first. What stays separate is what has to move: the wheels,
+ * the flaps that open in Straight Mode, and the driver.
  */
 
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { paintTexture } from './canvas'
+import { buildCockpit, type Cockpit } from './cockpit'
+import { ENTRY } from './entry'
+import { buildHelmet } from './helmet'
+import {
+  loft,
+  merged,
+  mirrored,
+  panel,
+  plate,
+  smooth,
+  strut,
+  tinted,
+  wing,
+  type Section,
+} from './shapes'
 
-/**
- * 2026 Formula 1 regulations, in metres.
- *
- * The numbers that define the silhouette are fixed by the rules and are worth
- * having in one place: change `WHEELBASE` and the suspension, the sidepods and
- * the floor all have to move with it, and they do, because they are all
- * expressed relative to these.
- */
+/** 2026 Formula 1 regulations, in metres. */
 export const CAR = {
-  length: 5.6,
-  width: 2.0,
+  length: 5.4,
+  width: 1.9,
   /** To the top of the airbox, the tallest point. */
-  height: 0.97,
+  height: 0.96,
   wheelbase: 3.4,
 
   /** z of the front and rear axle lines. Their gap is the wheelbase. */
   frontAxle: 1.55,
   rearAxle: -1.85,
-  /** z of the very tip of the nose, and of the rear wing's trailing edge. */
-  noseTip: 3.3,
-  tail: -2.3,
+  /** z of the front wing's leading edge, and of the rear wing's trailing edge. */
+  noseTip: 2.85,
+  tail: -2.55,
 
   /** 18-inch wheels: the rim is 0.4572m across, the tyre is built around it. */
   rimRadius: 0.2286,
-  frontTyreRadius: 0.36,
-  rearTyreRadius: 0.3625,
-  frontTyreWidth: 0.305,
-  rearTyreWidth: 0.405,
+  frontTyreRadius: 0.3525,
+  rearTyreRadius: 0.355,
+  frontTyreWidth: 0.28,
+  rearTyreWidth: 0.375,
 } as const
 
 /** Wheel centres, x. Overall width is measured across the tyres, so these follow. */
 const FRONT_TRACK = (CAR.width - CAR.frontTyreWidth) / 2
 const REAR_TRACK = (CAR.width - CAR.rearTyreWidth) / 2
 
-// --- materials ---------------------------------------------------------------
+const RED = '#c2030f'
+const WHITE = '#e9e6df'
+
+/** Radians the flaps turn between Corner Mode and Straight Mode. */
+const FRONT_FLAP_TRAVEL = 0.3
+const REAR_FLAP_TRAVEL = 0.62
+
+type MaterialName = 'paint' | 'carbon' | 'metal' | 'shadowed'
+type Bucket = Record<MaterialName, THREE.BufferGeometry[]>
 
 /**
- * Albedo values are real reflectances, which is why they read as too dark
- * written down. A tone-mapped pipeline lit by a real sun brings them up; a
- * "looks right in the editor" colour blows out the moment the sun hits it.
+ * The livery, projected onto the car from the side.
+ *
+ * Across is nose to tail and up is height, so a line drawn here is a line along
+ * the car, and it stays sharp however coarse the mesh under it is.
  */
-const MATERIALS = {
-  /** Team livery. Clearcoat is what separates painted bodywork from plastic. */
-  paint: new THREE.MeshPhysicalMaterial({
-    color: 0x9b1223,
-    roughness: 0.28,
-    metalness: 0.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-  }),
-  /** Exposed weave: nearly black, but glossy enough to catch the sky. */
-  carbon: new THREE.MeshPhysicalMaterial({
-    color: 0x15171b,
-    roughness: 0.34,
-    metalness: 0.1,
-    clearcoat: 0.7,
-    clearcoatRoughness: 0.2,
-  }),
-  /** Suspension links, uprights, exhaust. */
-  metal: new THREE.MeshStandardMaterial({
-    color: 0x8d9299,
-    roughness: 0.34,
-    metalness: 1.0,
-  }),
-  /** Radiator mouths, cockpit interior, visor — things light falls into. */
-  shadowed: new THREE.MeshStandardMaterial({
-    color: 0x07080a,
-    roughness: 0.95,
-    metalness: 0.0,
-  }),
-  /** Slicks are matte and very dark, and almost never actually black. */
-  rubber: new THREE.MeshStandardMaterial({
-    color: 0x121316,
-    roughness: 0.93,
-    metalness: 0.0,
-  }),
-  helmet: new THREE.MeshPhysicalMaterial({
-    color: 0xd8d3c8,
-    roughness: 0.22,
-    metalness: 0.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-  }),
+function livery(): THREE.CanvasTexture | null {
+  const width = 2048
+  const height = 512
+  const x = (z: number): number => ((z - CAR.tail) / CAR.length) * width
+  const y = (metres: number): number => (1 - metres) * height
+  return paintTexture(width, height, (g) => {
+    const area = (colour: string, points: [number, number][]): void => {
+      g.fillStyle = colour
+      g.beginPath()
+      for (const [z, h] of points) g.lineTo(x(z), y(h))
+      g.closePath()
+      g.fill()
+    }
+    g.fillStyle = RED
+    g.fillRect(0, 0, width, height)
+    // White over the shoulders: from ahead of the cockpit, back along the engine
+    // cover, and down to a point at the tail.
+    area(WHITE, [
+      [1.15, 1],
+      [0.78, 0.585],
+      [-0.25, 0.575],
+      [-1.0, 0.53],
+      [-1.75, 0.38],
+      [-2.2, 0.3],
+      [-1.72, 0.62],
+      [-1.35, 1],
+    ])
+    // A thin line of red shadow and one of black, which is what separates a
+    // painted edge from two plastics meeting.
+    g.lineWidth = 4
+    g.strokeStyle = '#15110f'
+    g.beginPath()
+    for (const [z, h] of [
+      [1.15, 1],
+      [0.78, 0.585],
+      [-0.25, 0.575],
+      [-1.0, 0.53],
+      [-1.75, 0.38],
+      [-2.2, 0.3],
+    ] as const) {
+      g.lineTo(x(z), y(h))
+    }
+    g.stroke()
+    // Bare carbon along the bottom edge.
+    g.fillStyle = '#141416'
+    g.fillRect(0, y(0.135), width, height)
+    // Panel gaps.
+    g.strokeStyle = 'rgba(0, 0, 0, 0.45)'
+    g.lineWidth = 1.5
+    for (const z of [2.42, 1.92, 0.98, -0.42, -1.18, -1.62]) {
+      g.beginPath()
+      g.moveTo(x(z), y(0.14))
+      g.lineTo(x(z - 0.06), y(1))
+      g.stroke()
+    }
+    // Cooling gills along the top of the sidepod.
+    g.lineWidth = 5
+    g.strokeStyle = 'rgba(0, 0, 0, 0.8)'
+    for (let i = 0; i < 6; i++) {
+      g.beginPath()
+      g.moveTo(x(-0.62 - i * 0.085), y(0.5 - i * 0.018))
+      g.lineTo(x(-0.68 - i * 0.085), y(0.44 - i * 0.018))
+      g.stroke()
+    }
+  })
+}
+
+const DECAL = { width: 1024, height: 512 }
+
+/** Lettering, all on one sheet: the number above, the names below. */
+function lettering(): THREE.CanvasTexture | null {
+  return paintTexture(DECAL.width, DECAL.height, (g) => {
+    g.clearRect(0, 0, DECAL.width, DECAL.height)
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const write = (text: string, font: string, x: number, y: number, colour: string): void => {
+      g.font = font
+      g.fillStyle = colour
+      g.fillText(text, x, y)
+    }
+    write(ENTRY.number, 'italic 900 240px Arial, sans-serif', 256, 136, RED)
+    write(ENTRY.number, 'italic 900 240px Arial, sans-serif', 768, 136, '#f4f2ec')
+    write('SLIPSTREAM', 'italic 900 118px Arial, sans-serif', 512, 326, '#f4f2ec')
+    write(ENTRY.driver, '800 84px Arial, sans-serif', 256, 446, '#15110f')
+  })
+}
+
+/** Rectangles on the lettering sheet: left, top, width, height in pixels. */
+const SHEET = {
+  redNumber: [40, 20, 432, 232],
+  whiteNumber: [552, 20, 432, 232],
+  name: [90, 262, 844, 128],
+  driver: [40, 396, 432, 100],
 } as const
 
-type MaterialName = keyof typeof MATERIALS
-
-/** Geometries waiting to be merged, grouped by the material they will wear. */
-type Bucket = Partial<Record<MaterialName, THREE.BufferGeometry[]>>
-
-const add = (bucket: Bucket, material: MaterialName, geometry: THREE.BufferGeometry): void => {
-  // Extrude and lathe geometries arrive with material groups that would survive
-  // the merge and re-split the mesh into several draw calls — exactly what the
-  // merge exists to avoid.
-  geometry.clearGroups()
-
-  // Everything is flattened to non-indexed before it goes in the bucket.
-  // `mergeGeometries` refuses to mix indexed and non-indexed inputs, and the
-  // bodywork is both: lofts and primitives are indexed, `ExtrudeGeometry` is
-  // not. It signals that refusal by returning null, which — before this — meant
-  // the entire carbon bucket silently vanished, taking the floor, both wings,
-  // the halo and the diffuser with it. Normalising here costs some duplicated
-  // vertices once, at load, and removes the whole class of failure.
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry
-  if (flat !== geometry) geometry.dispose()
-  ;(bucket[material] ??= []).push(flat)
-}
-
-/** One mesh per material. */
-function meshesFrom(bucket: Bucket): THREE.Mesh[] {
-  const meshes: THREE.Mesh[] = []
-  for (const [name, geometries] of Object.entries(bucket) as [
-    MaterialName,
-    THREE.BufferGeometry[],
-  ][]) {
-    const merged = mergeGeometries(geometries, false)
-    // Loud rather than invisible. A failed merge drops every part wearing that
-    // material, and the car comes up missing a third of itself with nothing in
-    // the console to say why.
-    if (!merged) throw new Error(`carMesh: could not merge the '${name}' geometries`)
-    for (const geometry of geometries) geometry.dispose()
-    const mesh = new THREE.Mesh(merged, MATERIALS[name])
-    mesh.name = name
-    meshes.push(mesh)
+function createMaterials() {
+  const lettered = lettering()
+  return {
+    /** Glossy. Clearcoat is what separates painted bodywork from plastic. */
+    paint: new THREE.MeshPhysicalMaterial({
+      map: livery(),
+      roughness: 0.32,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+    }),
+    /** Exposed weave: nearly black, but glossy enough to catch the lamps. */
+    carbon: new THREE.MeshPhysicalMaterial({
+      color: 0x101113,
+      roughness: 0.42,
+      metalness: 0.1,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.25,
+    }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.12, metalness: 1 }),
+    /** Radiator mouths, cockpit interior: things light falls into. */
+    shadowed: new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.95 }),
+    /** Slicks are matte and very dark, and almost never actually black. */
+    rubber: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
+    wheel: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.75,
+    }),
+    decal: new THREE.MeshStandardMaterial({
+      map: lettered,
+      transparent: true,
+      // Without the sheet there is nothing to cut the letters out of.
+      visible: lettered !== null,
+      roughness: 0.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+    light: new THREE.MeshStandardMaterial({
+      color: 0x2a0204,
+      emissive: 0xff1a12,
+      emissiveIntensity: 0,
+    }),
   }
-  return meshes
 }
 
-// --- lofting -----------------------------------------------------------------
+type Materials = ReturnType<typeof createMaterials>
 
-/**
- * One cross-section of the bodywork, in the plane at `z`.
- *
- * Described by a box and a roundness rather than by a list of points, because
- * every shape on a racing car is somewhere on the line between an ellipse and a
- * rectangle, and interpolating a single exponent between sections is what makes
- * the nose blend smoothly into the tub.
- */
-export interface Section {
-  z: number
-  /** Lateral centre. Non-zero only for the sidepods, which are built off-axis. */
-  centreX?: number
-  halfWidth: number
-  /** Lower and upper surface heights, m. */
-  bottom: number
-  top: number
-  /**
-   * 2 is a true ellipse; 8 is very nearly a rounded rectangle. The nose is
-   * round, the floor is flat, the sidepod is in between.
-   */
-  squareness: number
-}
+// --- bodywork ----------------------------------------------------------------
 
-const RADIAL = 20
-
-/**
- * Skin a series of sections into a closed shell.
- *
- * Sections must run front to back (decreasing z). Both ends are capped, so the
- * result is watertight and can cast a shadow without light leaking through it.
- *
- * The winding is the part worth being careful about: get it backwards and every
- * face is back-facing, which does not error — the bodywork simply turns
- * inside-out and you see the inside of the far side of the car. `carMesh.test.ts`
- * asserts the normals point away from the body's axis for exactly this reason,
- * which is also why this is exported: winding is worth checking against a shell
- * whose axis is known, rather than against merged bodywork made of four parts
- * that each have a different one.
- */
-export function loft(sections: Section[]): THREE.BufferGeometry {
-  const count = sections.length
-  const ring = RADIAL
-  // One extra column repeating the seam, so the u coordinate can run 0..1
-  // without the last quad mapping backwards across the whole texture.
-  const columns = ring + 1
-  const shellVertices = count * columns
-  // Two cap centres, plus a ring of rim vertices for each so the caps can carry
-  // their own flat normals instead of averaging into the shell.
-  const vertexCount = shellVertices + 2 * (ring + 1)
-
-  const positions = new Float32Array(vertexCount * 3)
-  const uvs = new Float32Array(vertexCount * 2)
-  const indices: number[] = []
-
-  const point = (section: Section, k: number): [number, number] => {
-    const theta = (k % ring) * ((Math.PI * 2) / ring)
-    const cx = section.centreX ?? 0
-    const cy = (section.bottom + section.top) / 2
-    const halfHeight = (section.top - section.bottom) / 2
-    const exponent = 2 / section.squareness
-
-    const cos = Math.cos(theta)
-    const sin = Math.sin(theta)
-    return [
-      cx + section.halfWidth * Math.sign(cos) * Math.abs(cos) ** exponent,
-      cy + halfHeight * Math.sign(sin) * Math.abs(sin) ** exponent,
-    ]
-  }
-
-  for (let i = 0; i < count; i++) {
-    const section = sections[i]!
-    for (let k = 0; k < columns; k++) {
-      const [x, y] = point(section, k)
-      const v = (i * columns + k) * 3
-      positions[v] = x
-      positions[v + 1] = y
-      positions[v + 2] = section.z
-      uvs[(i * columns + k) * 2] = k / ring
-      uvs[(i * columns + k) * 2 + 1] = i / (count - 1)
-    }
-  }
-
-  // Shell quads. `a`->`b` runs backwards along the car and `a`->`c` runs around
-  // the section, and that order is what puts the normal on the outside.
-  for (let i = 0; i < count - 1; i++) {
-    for (let k = 0; k < ring; k++) {
-      const a = i * columns + k
-      const b = (i + 1) * columns + k
-      const c = i * columns + k + 1
-      const d = (i + 1) * columns + k + 1
-      indices.push(a, b, c, c, b, d)
-    }
-  }
-
-  // Caps: a fan around a centre vertex at each end.
-  const capStart = shellVertices
-  const front = sections[0]!
-  const back = sections[count - 1]!
-
-  for (const [capIndex, section] of [front, back].entries()) {
-    const base = capStart + capIndex * (ring + 1)
-    const centreY = (section.bottom + section.top) / 2
-    positions[base * 3] = section.centreX ?? 0
-    positions[base * 3 + 1] = centreY
-    positions[base * 3 + 2] = section.z
-    uvs[base * 2] = 0.5
-    uvs[base * 2 + 1] = 0.5
-
-    for (let k = 0; k < ring; k++) {
-      const [x, y] = point(section, k)
-      const v = base + 1 + k
-      positions[v * 3] = x
-      positions[v * 3 + 1] = y
-      positions[v * 3 + 2] = section.z
-      uvs[v * 2] = 0.5 + Math.cos((k / ring) * Math.PI * 2) * 0.5
-      uvs[v * 2 + 1] = 0.5 + Math.sin((k / ring) * Math.PI * 2) * 0.5
-    }
-
-    for (let k = 0; k < ring; k++) {
-      const here = base + 1 + k
-      const next = base + 1 + ((k + 1) % ring)
-      // Front cap faces +z, back cap faces -z, so they wind opposite ways.
-      if (capIndex === 0) indices.push(base, here, next)
-      else indices.push(base, next, here)
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-// --- aerofoils ---------------------------------------------------------------
-
-/**
- * A wing element: a cambered section swept across the span.
- *
- * Camber is negative — the section bows downward — because these make downforce.
- * It is visible from the side of the car and from any chase camera angle looking
- * down at the front wing, which is most of them.
- */
-function wing(options: {
-  span: number
-  chord: number
-  thickness: number
-  camber: number
-  /** Radians, nose-down positive. */
-  angle: number
-  position: [number, number, number]
-}): THREE.BufferGeometry {
-  const { span, chord, thickness, camber, angle, position } = options
-  const steps = 14
-
-  const shape = new THREE.Shape()
-  const upper: THREE.Vector2[] = []
-  const lower: THREE.Vector2[] = []
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    const x = t * chord
-    // Parabolic camber line, and a thickness that tapers to a point at the
-    // trailing edge — a wing with a blunt trailing edge reads as a plank.
-    const mean = -camber * 4 * t * (1 - t) * chord
-    const half = (thickness * chord * Math.sin(Math.PI * t ** 0.7) * (1 - t * 0.85)) / 2
-    upper.push(new THREE.Vector2(x, mean + half))
-    lower.push(new THREE.Vector2(x, mean - half))
-  }
-
-  shape.moveTo(upper[0]!.x, upper[0]!.y)
-  for (const p of upper.slice(1)) shape.lineTo(p.x, p.y)
-  for (const p of lower.reverse()) shape.lineTo(p.x, p.y)
-  shape.closePath()
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: span,
-    bevelEnabled: false,
-    curveSegments: 1,
-  })
-
-  // The shape is drawn chordwise in x and extruded in z; the car needs chord in
-  // z and span in x. Rotate to that, set the incidence about the span axis, then
-  // centre and place — `center()` last, so `position` means the middle of the
-  // element regardless of how the rotations moved it off the origin.
-  geometry.rotateY(-Math.PI / 2)
-  geometry.rotateX(angle)
-  geometry.center()
-  geometry.translate(position[0], position[1], position[2])
-  return geometry
-}
-
-// --- small parts -------------------------------------------------------------
-
-/** A cylinder between two points — suspension links, pylons, roll bars. */
-function strut(
-  from: [number, number, number],
-  to: [number, number, number],
-  radius: number,
-): THREE.BufferGeometry {
-  const a = new THREE.Vector3(...from)
-  const b = new THREE.Vector3(...to)
-  const length = a.distanceTo(b)
-  const geometry = new THREE.CylinderGeometry(radius, radius, length, 8, 1)
-  // Cylinders are born along +y; point this one down the a->b axis.
-  const orientation = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    b.clone().sub(a).normalize(),
-  )
-  geometry.applyQuaternion(orientation)
-  geometry.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
-  return geometry
-}
-
-/**
- * A box, optionally cambered, placed at `position`.
- *
- * `roll` is applied *before* the translation, and that ordering is the whole
- * reason it is a parameter rather than something the caller does afterwards.
- * `BufferGeometry.rotateZ` turns the geometry about the world origin, not about
- * itself — so rotating an already-placed endplate swings it bodily outward on a
- * 1m lever arm. It pushed the car 34mm over the regulation width and put the
- * bottom corner 20mm under the road, both of which `carMesh.test.ts` caught.
- */
-const plate = (
-  width: number,
-  height: number,
-  depth: number,
-  position: [number, number, number],
-  roll = 0,
-): THREE.BufferGeometry => {
-  const geometry = new THREE.BoxGeometry(width, height, depth)
-  if (roll !== 0) geometry.rotateZ(roll)
-  geometry.translate(...position)
-  return geometry
-}
-
-// --- assemblies --------------------------------------------------------------
-
-/** Monocoque and nose: one continuous surface from the tip to the gearbox. */
-const TUB: Section[] = [
-  { z: CAR.noseTip, halfWidth: 0.075, bottom: 0.14, top: 0.26, squareness: 3.0 },
-  { z: 2.9, halfWidth: 0.105, bottom: 0.13, top: 0.31, squareness: 3.0 },
-  { z: 2.3, halfWidth: 0.15, bottom: 0.12, top: 0.38, squareness: 3.2 },
-  { z: 1.7, halfWidth: 0.215, bottom: 0.1, top: 0.46, squareness: 3.4 },
-  { z: 1.1, halfWidth: 0.3, bottom: 0.08, top: 0.52, squareness: 3.6 },
-  { z: 0.55, halfWidth: 0.36, bottom: 0.06, top: 0.58, squareness: 4.0 },
-  { z: 0.0, halfWidth: 0.42, bottom: 0.05, top: 0.62, squareness: 4.2 },
-  { z: -0.55, halfWidth: 0.47, bottom: 0.05, top: 0.68, squareness: 4.4 },
-  { z: -1.1, halfWidth: 0.43, bottom: 0.05, top: 0.66, squareness: 4.2 },
-  { z: -1.6, halfWidth: 0.3, bottom: 0.06, top: 0.58, squareness: 3.8 },
-  { z: -2.0, halfWidth: 0.19, bottom: 0.08, top: 0.46, squareness: 3.4 },
-  { z: -2.1, halfWidth: 0.15, bottom: 0.1, top: 0.4, squareness: 3.2 },
+/** Nose and forward chassis, ending at the front edge of the cockpit. */
+const NOSE: Section[] = [
+  { z: 2.8, halfWidth: 0.06, bottom: 0.17, top: 0.235, squareness: 2.6 },
+  { z: 2.62, halfWidth: 0.092, bottom: 0.16, top: 0.3, squareness: 2.8 },
+  { z: 2.2, halfWidth: 0.122, bottom: 0.165, top: 0.4, squareness: 3 },
+  { z: 1.75, halfWidth: 0.15, bottom: 0.17, top: 0.49, squareness: 3.4 },
+  { z: 1.3, halfWidth: 0.185, bottom: 0.15, top: 0.56, squareness: 3.8 },
+  { z: 0.95, halfWidth: 0.25, bottom: 0.11, top: 0.61, squareness: 4 },
+  { z: 0.74, halfWidth: 0.31, bottom: 0.09, top: 0.625, squareness: 4.2 },
 ]
 
-/**
- * One sidepod, on the +x side, mirrored for the other.
- *
- * The widest point of the body and the reason the car has a waist: it swells to
- * the radiator mouth just behind the cockpit and is gone by the rear axle.
- */
-const SIDEPOD: Section[] = [
-  { z: 0.45, centreX: 0.52, halfWidth: 0.1, bottom: 0.16, top: 0.3, squareness: 3.0 },
-  { z: 0.2, centreX: 0.6, halfWidth: 0.24, bottom: 0.13, top: 0.5, squareness: 3.2 },
-  { z: -0.2, centreX: 0.6, halfWidth: 0.3, bottom: 0.1, top: 0.52, squareness: 4.0 },
-  { z: -0.7, centreX: 0.56, halfWidth: 0.28, bottom: 0.09, top: 0.48, squareness: 4.0 },
-  { z: -1.2, centreX: 0.46, halfWidth: 0.2, bottom: 0.09, top: 0.38, squareness: 3.6 },
-  { z: -1.6, centreX: 0.34, halfWidth: 0.1, bottom: 0.1, top: 0.26, squareness: 3.0 },
-  { z: -1.85, centreX: 0.26, halfWidth: 0.03, bottom: 0.12, top: 0.2, squareness: 3.0 },
+/** The bottom of the survival cell, under the driver. Open above. */
+const CELL: Section[] = [
+  { z: 0.76, halfWidth: 0.31, bottom: 0.09, top: 0.36, squareness: 5 },
+  { z: 0.2, halfWidth: 0.36, bottom: 0.07, top: 0.34, squareness: 5 },
+  { z: -0.4, halfWidth: 0.38, bottom: 0.07, top: 0.36, squareness: 5 },
 ]
 
-/** Engine cover, over the tub, peaking at the airbox above the driver's head. */
+/** One side of the cockpit, on +x. */
+const COCKPIT_SIDE: Section[] = [
+  { z: 0.77, centreX: 0.255, halfWidth: 0.05, bottom: 0.16, top: 0.625, squareness: 3.4 },
+  { z: 0.45, centreX: 0.315, halfWidth: 0.055, bottom: 0.14, top: 0.64, squareness: 3.4 },
+  { z: 0.05, centreX: 0.335, halfWidth: 0.07, bottom: 0.14, top: 0.665, squareness: 3.4 },
+  { z: -0.3, centreX: 0.31, halfWidth: 0.09, bottom: 0.14, top: 0.68, squareness: 3.4 },
+  { z: -0.55, centreX: 0.26, halfWidth: 0.09, bottom: 0.14, top: 0.65, squareness: 3.2 },
+]
+
+/** Behind the driver, narrowing to the gearbox: the waist. */
+const REAR_BODY: Section[] = [
+  { z: -0.28, halfWidth: 0.35, bottom: 0.08, top: 0.63, squareness: 3.6 },
+  { z: -0.75, halfWidth: 0.33, bottom: 0.08, top: 0.6, squareness: 3.4 },
+  { z: -1.2, halfWidth: 0.245, bottom: 0.09, top: 0.5, squareness: 3.2 },
+  { z: -1.6, halfWidth: 0.15, bottom: 0.11, top: 0.4, squareness: 3 },
+  { z: -2, halfWidth: 0.09, bottom: 0.15, top: 0.33, squareness: 2.8 },
+  { z: -2.4, halfWidth: 0.05, bottom: 0.21, top: 0.3, squareness: 2.6 },
+]
+
+/** Over the top, from the airbox above the driver's head. */
 const ENGINE_COVER: Section[] = [
-  { z: -0.28, halfWidth: 0.16, bottom: 0.6, top: 0.72, squareness: 3.0 },
-  { z: -0.5, halfWidth: 0.22, bottom: 0.58, top: CAR.height, squareness: 2.6 },
-  { z: -0.8, halfWidth: 0.22, bottom: 0.56, top: 0.92, squareness: 2.8 },
-  { z: -1.3, halfWidth: 0.17, bottom: 0.5, top: 0.76, squareness: 3.0 },
-  { z: -1.8, halfWidth: 0.11, bottom: 0.44, top: 0.6, squareness: 3.0 },
-  { z: -2.05, halfWidth: 0.07, bottom: 0.4, top: 0.5, squareness: 3.0 },
+  { z: -0.31, halfWidth: 0.125, bottom: 0.56, top: CAR.height - 0.02, squareness: 2.6 },
+  { z: -0.5, halfWidth: 0.16, bottom: 0.5, top: CAR.height, squareness: 2.5 },
+  { z: -0.85, halfWidth: 0.165, bottom: 0.4, top: 0.9, squareness: 2.5 },
+  { z: -1.3, halfWidth: 0.115, bottom: 0.34, top: 0.73, squareness: 2.4 },
+  { z: -1.75, halfWidth: 0.065, bottom: 0.28, top: 0.54, squareness: 2.3 },
+  { z: -2.1, halfWidth: 0.035, bottom: 0.26, top: 0.4, squareness: 2.2 },
+]
+
+/** A sidepod on +x: high inlet, deep undercut, gone by the rear axle. */
+const SIDEPOD: Section[] = [
+  { z: 0.34, centreX: 0.51, halfWidth: 0.165, bottom: 0.35, top: 0.55, squareness: 3.6 },
+  { z: 0.1, centreX: 0.525, halfWidth: 0.2, bottom: 0.31, top: 0.56, squareness: 3.6 },
+  { z: -0.35, centreX: 0.52, halfWidth: 0.21, bottom: 0.24, top: 0.545, squareness: 3.4 },
+  { z: -0.8, centreX: 0.47, halfWidth: 0.19, bottom: 0.18, top: 0.49, squareness: 3.2 },
+  { z: -1.25, centreX: 0.36, halfWidth: 0.145, bottom: 0.14, top: 0.38, squareness: 3 },
+  { z: -1.65, centreX: 0.23, halfWidth: 0.09, bottom: 0.13, top: 0.28, squareness: 2.8 },
+  { z: -2, centreX: 0.13, halfWidth: 0.03, bottom: 0.15, top: 0.21, squareness: 2.6 },
 ]
 
 /** The floor, ending in the diffuser ramp. Nearly rectangular in section. */
 const FLOOR: Section[] = [
-  { z: 1.55, halfWidth: 0.42, bottom: 0.03, top: 0.06, squareness: 8 },
-  { z: 0.8, halfWidth: 0.7, bottom: 0.028, top: 0.058, squareness: 8 },
-  { z: 0.0, halfWidth: 0.82, bottom: 0.026, top: 0.056, squareness: 8 },
-  { z: -0.9, halfWidth: 0.82, bottom: 0.026, top: 0.056, squareness: 8 },
-  { z: -1.55, halfWidth: 0.72, bottom: 0.03, top: 0.062, squareness: 8 },
-  { z: -1.9, halfWidth: 0.6, bottom: 0.075, top: 0.11, squareness: 8 },
-  { z: -2.2, halfWidth: 0.52, bottom: 0.18, top: 0.215, squareness: 8 },
+  { z: 1.05, halfWidth: 0.2, bottom: 0.032, top: 0.06, squareness: 8 },
+  { z: 0.7, halfWidth: 0.6, bottom: 0.03, top: 0.058, squareness: 8 },
+  { z: 0.4, halfWidth: 0.72, bottom: 0.028, top: 0.054, squareness: 8 },
+  { z: -1.1, halfWidth: 0.72, bottom: 0.026, top: 0.052, squareness: 8 },
+  { z: -1.45, halfWidth: 0.555, bottom: 0.028, top: 0.056, squareness: 8 },
+  { z: -1.85, halfWidth: 0.52, bottom: 0.06, top: 0.09, squareness: 8 },
+  { z: -2.25, halfWidth: 0.5, bottom: 0.17, top: 0.2, squareness: 8 },
 ]
 
+/** A hole: a short dark plug set just proud of the surface it is cut in. */
+const mouth = (z: number, x: number, half: number, low: number, high: number) =>
+  loft([
+    { z: z + 0.006, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
+    { z: z - 0.05, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
+  ])
+
+/** The fin along the spine, with the notched trailing edge of the real car. */
+function sharkFin(): THREE.BufferGeometry {
+  const shape = new THREE.Shape()
+  shape.moveTo(-0.7, 0.86)
+  shape.lineTo(-0.92, 0.935)
+  shape.lineTo(-1.62, 0.93)
+  // Teeth down the trailing edge.
+  const teeth = 6
+  for (let i = 0; i < teeth; i++) {
+    const t = i / teeth
+    const z = -1.62 - t * 0.32
+    const y = 0.93 - t * 0.45
+    shape.lineTo(z - 0.075, y - 0.03)
+    shape.lineTo(z - 0.045, y - 0.075)
+  }
+  shape.lineTo(-1.98, 0.36)
+  shape.lineTo(-0.7, 0.5)
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false })
+  geometry.translate(0, 0, -0.006)
+  // Drawn along x; the car runs along z.
+  geometry.rotateY(-Math.PI / 2)
+  return geometry
+}
+
 function buildBodywork(bucket: Bucket): void {
-  add(bucket, 'paint', loft(TUB))
-  add(bucket, 'paint', loft(ENGINE_COVER))
-  add(bucket, 'paint', loft(SIDEPOD))
-  add(
-    bucket,
+  const both = (material: MaterialName, geometry: THREE.BufferGeometry): void => {
+    bucket[material].push(geometry, mirrored(geometry))
+  }
+
+  for (const sections of [NOSE, REAR_BODY, ENGINE_COVER]) {
+    bucket.paint.push(loft(smooth(sections)))
+  }
+  bucket.paint.push(loft(smooth(CELL, 3)), sharkFin())
+  both('paint', loft(smooth(COCKPIT_SIDE)))
+  both('paint', loft(smooth(SIDEPOD)))
+  bucket.carbon.push(loft(smooth(FLOOR, 3)))
+
+  both('shadowed', mouth(0.342, 0.515, 0.135, 0.385, 0.525))
+  bucket.shadowed.push(mouth(-0.308, 0, 0.098, 0.77, 0.915))
+  // Cockpit lining, and the headrest that wraps round behind the helmet.
+  both(
+    'shadowed',
+    loft([
+      { z: 0.77, centreX: 0.2, halfWidth: 0.008, bottom: 0.3, top: 0.6, squareness: 8 },
+      { z: 0.45, centreX: 0.255, halfWidth: 0.008, bottom: 0.3, top: 0.613, squareness: 8 },
+      { z: 0.05, centreX: 0.26, halfWidth: 0.008, bottom: 0.3, top: 0.635, squareness: 8 },
+      { z: -0.3, centreX: 0.215, halfWidth: 0.008, bottom: 0.3, top: 0.65, squareness: 8 },
+    ]),
+  )
+  bucket.shadowed.push(plate(0.52, 0.02, 1.05, [0, 0.35, 0.22]))
+  bucket.shadowed.push(plate(0.5, 0.26, 0.05, [0, 0.49, 0.735]))
+  const rest = new THREE.CatmullRomCurve3(
+    [
+      [0.215, 0.645, 0.2],
+      [0.215, 0.665, -0.12],
+      [0.13, 0.68, -0.25],
+      [-0.13, 0.68, -0.25],
+      [-0.215, 0.665, -0.12],
+      [-0.215, 0.645, 0.2],
+    ].map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+  )
+  bucket.shadowed.push(new THREE.TubeGeometry(rest, 28, 0.048, 8, false))
+
+  // Turning vanes at the leading edge of the floor.
+  for (const [x, z, height] of [
+    [0.6, 0.62, 0.24],
+    [0.67, 0.44, 0.18],
+  ] as const) {
+    both('carbon', plate(0.012, height, 0.26, [x, 0.05 + height / 2, z], 0.16))
+  }
+  // Diffuser strakes.
+  for (const x of [0.17, 0.36]) both('carbon', plate(0.012, 0.12, 0.4, [x, 0.11, -2.03]))
+
+  // Mirrors, out on stalks beside the cockpit.
+  both(
     'paint',
-    (() => {
-      const mirrored = loft(SIDEPOD)
-      mirrored.scale(-1, 1, 1)
-      // Mirroring reverses the winding, so every face would be inside-out
-      // without flipping the index buffer back.
-      const index = mirrored.getIndex()!
-      for (let i = 0; i < index.count; i += 3) {
-        const b = index.getX(i + 1)
-        index.setX(i + 1, index.getX(i + 2))
-        index.setX(i + 2, b)
-      }
-      mirrored.computeVertexNormals()
-      return mirrored
-    })(),
+    loft([
+      { z: 0.66, centreX: 0.56, halfWidth: 0.05, bottom: 0.675, top: 0.705, squareness: 2.6 },
+      { z: 0.62, centreX: 0.56, halfWidth: 0.095, bottom: 0.655, top: 0.722, squareness: 3 },
+      { z: 0.56, centreX: 0.56, halfWidth: 0.1, bottom: 0.65, top: 0.725, squareness: 3.4 },
+    ]),
   )
-
-  add(bucket, 'carbon', loft(FLOOR))
-
-  // Radiator mouths, set into the front of each sidepod. Dark because they are
-  // holes, and a hole that is the same colour as the bodywork is not a hole.
-  for (const side of [-1, 1]) {
-    add(bucket, 'shadowed', plate(0.34, 0.3, 0.06, [side * 0.6, 0.32, 0.3]))
-  }
-  // Airbox intake above the roll hoop, same reasoning.
-  add(bucket, 'shadowed', plate(0.26, 0.16, 0.06, [0, 0.86, -0.44]))
-
-  // Cockpit opening: a recessed dark well the driver sits in.
-  add(bucket, 'shadowed', plate(0.5, 0.16, 0.9, [0, 0.52, 0.28]))
+  both('metal', plate(0.17, 0.052, 0.004, [0.56, 0.6875, 0.557]))
+  both('carbon', strut([0.3, 0.6, 0.62], [0.5, 0.665, 0.61], 0.008))
+  both('carbon', strut([0.45, 0.56, 0.3], [0.56, 0.66, 0.59], 0.007))
 }
 
-function buildWings(bucket: Bucket): void {
-  // --- front wing -----------------------------------------------------------
-  // Full car width, and almost on the ground. Both facts are regulation and both
-  // are load-bearing for the silhouette.
-  add(
-    bucket,
-    'carbon',
-    wing({
-      span: CAR.width,
-      chord: 0.34,
-      thickness: 0.1,
-      camber: 0.1,
-      angle: -0.08,
-      position: [0, 0.09, 3.06],
-    }),
-  )
-  add(
-    bucket,
-    'carbon',
-    wing({
-      span: 1.86,
-      chord: 0.24,
-      thickness: 0.09,
-      camber: 0.14,
-      angle: -0.32,
-      position: [0, 0.24, 2.93],
-    }),
-  )
-  for (const side of [-1, 1]) {
-    // Canted outward at the top, as real endplates are. Placed just inside the
-    // span so the widest thing on the car stays the tyres.
-    add(bucket, 'carbon', plate(0.022, 0.32, 0.52, [side * 0.978, 0.19, 3.04], side * -0.05))
-  }
-  // Pylons hanging the wing off the underside of the nose.
-  for (const side of [-1, 1]) {
-    add(bucket, 'carbon', strut([side * 0.08, 0.18, 3.02], [side * 0.11, 0.3, 2.86], 0.018))
-  }
-
-  // --- rear wing ------------------------------------------------------------
-  add(
-    bucket,
-    'carbon',
-    wing({
-      span: 1.0,
-      chord: 0.28,
-      thickness: 0.11,
-      camber: 0.12,
-      angle: -0.18,
-      position: [0, 0.72, -2.1],
-    }),
-  )
-  add(
-    bucket,
-    'carbon',
-    wing({
-      span: 1.0,
-      chord: 0.2,
-      thickness: 0.1,
-      camber: 0.16,
-      angle: -0.5,
-      position: [0, 0.89, -2.2],
-    }),
-  )
-  for (const side of [-1, 1]) {
-    add(bucket, 'carbon', plate(0.024, 0.44, 0.42, [side * 0.5, 0.76, -2.09]))
-  }
-  // Beam wing, low between the endplates, and the pylon that carries the lot.
-  add(
-    bucket,
-    'carbon',
-    wing({
-      span: 0.72,
-      chord: 0.18,
-      thickness: 0.11,
-      camber: 0.14,
-      angle: -0.3,
-      position: [0, 0.4, -2.1],
-    }),
-  )
-  add(bucket, 'carbon', strut([0, 0.42, -2.08], [0, 0.72, -2.1], 0.032))
-
-  // --- diffuser strakes -----------------------------------------------------
-  for (const x of [-0.42, -0.16, 0.16, 0.42]) {
-    add(bucket, 'carbon', plate(0.016, 0.13, 0.42, [x, 0.11, -2.02]))
-  }
-}
-
-/**
- * The halo, and the driver under it.
- *
- * Both earn their place for the same reason: they are the only things in the
- * scene at human scale, and without something human-sized on it the car has no
- * size at all. The helmet in particular is what makes the cockpit read as a
- * cockpit rather than a dip in the bodywork.
- */
-function buildCockpit(bucket: Bucket): void {
+/** One tube from mount to mount over the driver. The pillar in front is separate. */
+function buildHalo(bucket: Bucket): void {
   const hoop = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(0, 0.82, 0.74),
-      new THREE.Vector3(0.4, 0.87, 0.3),
-      new THREE.Vector3(0.43, 0.9, -0.3),
-      new THREE.Vector3(0, 0.92, -0.42),
-      new THREE.Vector3(-0.43, 0.9, -0.3),
-      new THREE.Vector3(-0.4, 0.87, 0.3),
-    ],
-    true,
-    'catmullrom',
-    0.5,
+      [0.3, 0.66, -0.42],
+      [0.315, 0.79, -0.24],
+      [0.3, 0.845, 0.1],
+      [0.2, 0.86, 0.46],
+      [0, 0.865, 0.63],
+      [-0.2, 0.86, 0.46],
+      [-0.3, 0.845, 0.1],
+      [-0.315, 0.79, -0.24],
+      [-0.3, 0.66, -0.42],
+    ].map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   )
-  add(bucket, 'carbon', new THREE.TubeGeometry(hoop, 48, 0.032, 8, true))
-  // The single front pillar, straight down the centreline into the tub.
-  add(bucket, 'carbon', strut([0, 0.56, 0.78], [0, 0.82, 0.74], 0.03))
-
-  // Roll hoop behind the driver, inside the airbox.
-  add(bucket, 'carbon', strut([0, 0.6, -0.42], [0, 0.9, -0.46], 0.045))
-
-  const helmet = new THREE.SphereGeometry(0.135, 16, 12)
-  helmet.scale(1, 1.05, 1.12)
-  helmet.translate(0, 0.72, 0.02)
-  add(bucket, 'helmet', helmet)
-  // Visor: a band around the front of the helmet, not a decal on it.
-  const visor = new THREE.SphereGeometry(0.138, 16, 12, Math.PI * 0.62, Math.PI * 0.76, 1.0, 0.58)
-  visor.scale(1, 1.05, 1.12)
-  visor.translate(0, 0.72, 0.02)
-  add(bucket, 'shadowed', visor)
+  bucket.carbon.push(new THREE.TubeGeometry(hoop, 56, 0.026, 10, false))
 }
 
-/**
- * Wishbones, pushrods and track rods.
- *
- * Four thin links per corner. They cost almost nothing and they are the
- * difference between wheels attached to a car and wheels floating beside one —
- * the gap between the tub and the tyre is the most conspicuous empty space on an
- * open-wheeler, and leaving it empty is what makes a model look unfinished.
- */
+/** The parts of both wings that do not move. */
+function buildWings(bucket: Bucket): void {
+  const front = { thickness: 0.09, camber: 0.09 }
+  bucket.carbon.push(
+    wing({ span: 1.78, chord: 0.3, angle: -0.06, position: [0, 0.105, 2.7], ...front }),
+  )
+  for (const side of [-1, 1]) {
+    bucket.paint.push(plate(0.014, 0.2, 0.44, [side * 0.893, 0.17, 2.6], side * -0.06))
+    // The footplate, which turns air out around the tyre.
+    bucket.carbon.push(plate(0.1, 0.012, 0.42, [side * 0.88, 0.07, 2.6]))
+    bucket.carbon.push(strut([side * 0.055, 0.12, 2.72], [side * 0.06, 0.21, 2.64], 0.014))
+  }
+
+  bucket.carbon.push(
+    wing({
+      span: 1.0,
+      chord: 0.26,
+      thickness: 0.1,
+      camber: 0.1,
+      angle: -0.12,
+      position: [0, 0.72, -2.27],
+    }),
+  )
+  for (const side of [-1, 1]) {
+    bucket.paint.push(plate(0.018, 0.36, 0.42, [side * 0.505, 0.78, -2.335]))
+    bucket.carbon.push(plate(0.014, 0.36, 0.2, [side * 0.5, 0.42, -2.28], side * 0.08))
+    bucket.carbon.push(strut([side * 0.045, 0.28, -2.2], [side * 0.09, 0.71, -2.26], 0.013))
+  }
+}
+
+/** Wishbones, pushrods and track rods: what holds the wheels on. */
 function buildSuspension(bucket: Bucket): void {
   const corners = [
-    { z: CAR.frontAxle, x: FRONT_TRACK, hubY: 0.34, inner: 0.3 },
-    { z: CAR.rearAxle, x: REAR_TRACK, hubY: 0.34, inner: 0.26 },
+    { z: CAR.frontAxle, x: FRONT_TRACK, inner: 0.15, upper: 0.46, lower: 0.2, rod: 0.24 },
+    { z: CAR.rearAxle, x: REAR_TRACK, inner: 0.1, upper: 0.35, lower: 0.16, rod: 0.3 },
   ]
-
-  for (const corner of corners) {
+  for (const { z, x, inner, upper, lower, rod } of corners) {
     for (const side of [-1, 1]) {
-      const hub: [number, number, number] = [side * (corner.x - 0.06), corner.hubY, corner.z]
-      const upper = 0.44
-      const lower = 0.15
-
-      // Upper and lower wishbones: two legs each, splayed fore and aft.
-      for (const spread of [0.26, -0.26]) {
-        add(bucket, 'metal', strut([side * corner.inner, upper, corner.z + spread], hub, 0.021))
-        add(
-          bucket,
-          'metal',
-          strut([side * corner.inner, lower, corner.z + spread], [hub[0], 0.19, hub[2]], 0.023),
+      const hub = side * (x - 0.1)
+      for (const spread of [0.24, -0.2]) {
+        bucket.carbon.push(
+          strut([side * inner, upper, z + spread], [hub, 0.44, z], 0.014),
+          strut([side * inner, lower, z + spread], [hub, 0.19, z], 0.015),
         )
       }
-      // Track rod / toe link, offset from the axle line so it is visible.
-      add(
-        bucket,
-        'metal',
-        strut([side * corner.inner, 0.3, corner.z - 0.2], [hub[0], 0.3, hub[2] - 0.14], 0.017),
+      bucket.carbon.push(
+        strut([side * inner, rod, z - 0.13], [hub, rod, z - 0.11], 0.011),
+        strut([side * inner, upper - 0.02, z], [hub, 0.2, z], 0.012),
+        strut([hub, 0.19, z], [hub, 0.44, z], 0.03),
       )
-      // Upright, joining the two wishbones behind the wheel.
-      add(bucket, 'metal', strut([hub[0], 0.19, hub[2]], [hub[0], upper, hub[2]], 0.03))
     }
   }
+}
+
+// --- lettering ---------------------------------------------------------------
+
+/**
+ * Lay a label on the bodywork by dropping each point of it onto the surface.
+ * A flat one floats off a curved sidepod at its ends and sinks in at its middle.
+ */
+function label(
+  sheet: readonly [number, number, number, number],
+  surface: THREE.Mesh,
+  ...where: Parameters<typeof panel>
+): THREE.BufferGeometry {
+  const geometry = panel(where[0], where[1], where[2], [10, 4])
+  const uv = geometry.getAttribute('uv')
+  const [left, top, width, height] = sheet
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(
+      i,
+      (left + uv.getX(i) * width) / DECAL.width,
+      1 - (top + (1 - uv.getY(i)) * height) / DECAL.height,
+    )
+  }
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const ray = new THREE.Raycaster()
+  const from = new THREE.Vector3()
+  const out = new THREE.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    out.fromBufferAttribute(normal, i)
+    from.fromBufferAttribute(position, i).addScaledVector(out, 0.2)
+    ray.set(from, out.clone().negate())
+    ray.far = 0.45
+    const hit = ray.intersectObject(surface)[0]
+    if (hit) from.copy(hit.point).addScaledVector(out, 0.003)
+    else from.fromBufferAttribute(position, i)
+    position.setXYZ(i, from.x, from.y, from.z)
+  }
+  return geometry
+}
+
+function buildLettering(paint: THREE.Mesh): THREE.BufferGeometry {
+  const labels: THREE.BufferGeometry[] = []
+  // On the nose, read from in front of the car.
+  labels.push(label(SHEET.whiteNumber, paint, [0, 0.5, 1.95], [-0.1, 0, 0], [0, 0, -0.12]))
+  for (const side of [-1, 1]) {
+    // A person beside the car sees the nose to their right on one side and to
+    // their left on the other.
+    const along = side
+    labels.push(
+      label(SHEET.redNumber, paint, [side * 0.05, 0.8, -1.33], [0, 0, along * 0.17], [0, 0.09, 0]),
+      label(SHEET.name, paint, [side * 0.72, 0.42, -0.3], [0, 0, along * 0.42], [0, 0.062, 0]),
+      label(SHEET.driver, paint, [side * 0.39, 0.625, 0.02], [0, 0, along * 0.13], [0, 0.024, 0]),
+    )
+  }
+  return merged(labels)
 }
 
 // --- wheels ------------------------------------------------------------------
 
 /**
- * A tyre as a lathed profile rather than a cylinder.
- *
- * A cylinder has a hard 90-degree edge where the tread meets the sidewall, and
- * that edge catches the sun as a bright ring which reads, unmistakably, as
- * plastic. Real tyres have a shouldered crown; three extra points in the profile
- * buy it.
+ * A tyre as a lathed profile: a cylinder's hard edge catches the lamps as a bright
+ * ring and reads as plastic. The coloured band is broken in two places, which is
+ * how a spinning wheel is seen to spin.
  */
 function tyreGeometry(radius: number, width: number): THREE.BufferGeometry {
   const half = width / 2
-  const shoulder = radius * 0.055
-  const profile = [
-    new THREE.Vector2(CAR.rimRadius * 0.98, -half + 0.01),
-    new THREE.Vector2(radius * 0.82, -half),
-    new THREE.Vector2(radius - shoulder, -half),
-    new THREE.Vector2(radius, -half + shoulder * 1.4),
-    new THREE.Vector2(radius, half - shoulder * 1.4),
-    new THREE.Vector2(radius - shoulder, half),
-    new THREE.Vector2(radius * 0.82, half),
-    new THREE.Vector2(CAR.rimRadius * 0.98, half - 0.01),
+  const shoulder = 0.024
+  const segments = 40
+  const side: [number, number][] = [
+    [CAR.rimRadius * 0.98, half - 0.02],
+    [radius * 0.76, half - 0.004],
+    [radius * 0.84, half],
+    [radius * 0.9, half],
+    [radius - shoulder, half - 0.004],
+    [radius - 0.005, half - shoulder],
+    [radius, half - shoulder * 2],
   ]
-  const geometry = new THREE.LatheGeometry(profile, 20)
-  // Lathes spin around +y; a wheel spins around the car's x.
+  const profile = [
+    ...side.map(([r, x]) => new THREE.Vector2(r, -x)),
+    ...[...side].reverse().map(([r, x]) => new THREE.Vector2(r, x)),
+  ]
+  const geometry = new THREE.LatheGeometry(profile, segments).toNonIndexed()
   geometry.rotateZ(Math.PI / 2)
+
+  const position = geometry.getAttribute('position')
+  const colours = new Float32Array(position.count * 3)
+  const rubber = new THREE.Color(0x17181a)
+  const band = new THREE.Color(0xd9b400)
+  for (let i = 0; i < position.count; i += 3) {
+    let y = 0
+    let z = 0
+    let x = 0
+    for (let k = 0; k < 3; k++) {
+      x += position.getX(i + k) / 3
+      y += position.getY(i + k) / 3
+      z += position.getZ(i + k) / 3
+    }
+    const r = Math.hypot(y, z) / radius
+    const turn = Math.abs(Math.atan2(y, z)) / Math.PI
+    const marked = Math.abs(x) > half - 0.003 && r > 0.835 && r < 0.9 && turn > 0.14 && turn < 0.86
+    const c = marked ? band : rubber
+    for (let k = 0; k < 3; k++) colours.set([c.r, c.g, c.b], (i + k) * 3)
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
   return geometry
 }
 
+function rimGeometry(width: number): THREE.BufferGeometry {
+  const half = width / 2
+  const r = CAR.rimRadius
+  const dark = 0x1b1c1f
+  const parts: THREE.BufferGeometry[] = []
+  const lathe = (points: [number, number][], colour: number): void => {
+    const g = new THREE.LatheGeometry(
+      points.map(([radius, x]) => new THREE.Vector2(radius, x)),
+      40,
+    )
+    g.rotateZ(Math.PI / 2)
+    parts.push(tinted(g, colour))
+  }
+  // Both lips, and the brake drum that fills the middle.
+  lathe(
+    [
+      [r * 0.9, -half + 0.05],
+      [r, -half + 0.012],
+      [r, half - 0.012],
+      [r * 0.9, half - 0.05],
+    ],
+    0x3a3c41,
+  )
+  lathe(
+    [
+      [0.001, -half + 0.075],
+      [r * 0.9, -half + 0.075],
+      [r * 0.9, half - 0.075],
+      [0.001, half - 0.075],
+    ],
+    0x0b0b0d,
+  )
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 10; i++) {
+      const spoke = new THREE.BoxGeometry(0.022, r * 0.86, 0.02)
+      spoke.translate(side * (half - 0.05), r * 0.52, 0)
+      // Raked in pairs, so the pattern has a direction.
+      spoke.rotateX((Math.floor(i / 2) / 5) * Math.PI * 2 + (i % 2) * 0.32)
+      parts.push(tinted(spoke, dark))
+    }
+    const nut = new THREE.CylinderGeometry(0.03, 0.036, 0.05, 6)
+    nut.rotateZ(Math.PI / 2)
+    nut.translate(side * (half - 0.045), 0, 0)
+    parts.push(tinted(nut, 0xa30b14))
+  }
+  return merged(parts)
+}
+
 /**
- * One wheel, as two nested groups.
- *
- * The outer group steers (y) and the inner one spins (x). Nesting them this way
- * is what keeps a steered wheel spinning about its own axle rather than about
- * the car's — rotate a single object on both axes and the second rotation is
- * applied in the wrong frame, and the wheel wobbles like a supermarket castor.
+ * One wheel, as two nested groups: the outer steers and the inner spins. A single
+ * object turned on both axes applies the second in the wrong frame and wobbles
+ * like a supermarket trolley.
  */
-function buildWheel(radius: number, width: number): { steer: THREE.Group; spin: THREE.Group } {
+function buildWheel(radius: number, width: number, materials: Materials) {
   const steer = new THREE.Group()
   const spin = new THREE.Group()
   steer.add(spin)
-
-  const tyre = new THREE.Mesh(tyreGeometry(radius, width), MATERIALS.rubber)
-  spin.add(tyre)
-
-  // Rim, brake disc and caliper merged: they never move relative to each other,
-  // so they have no business being three draw calls.
-  const rim = new THREE.CylinderGeometry(CAR.rimRadius, CAR.rimRadius, width * 0.86, 20, 1)
-  rim.rotateZ(Math.PI / 2)
-  const disc = new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, width * 0.2, 20, 1)
-  disc.rotateZ(Math.PI / 2)
-  const spokes: THREE.BufferGeometry[] = [rim, disc]
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2
-    const spoke = new THREE.BoxGeometry(width * 0.5, CAR.rimRadius * 1.7, 0.028)
-    spoke.rotateX(angle)
-    spokes.push(spoke)
-  }
-  const merged = mergeGeometries(spokes, false)
-  if (merged) {
-    for (const geometry of spokes) geometry.dispose()
-    spin.add(new THREE.Mesh(merged, MATERIALS.metal))
-  }
-
+  spin.add(
+    new THREE.Mesh(tyreGeometry(radius, width), materials.rubber),
+    new THREE.Mesh(rimGeometry(width), materials.wheel),
+  )
   return { steer, spin }
 }
 
@@ -751,47 +633,107 @@ export interface CarMesh {
    * Everything that is not a wheel, as one child.
    *
    * Pitch and roll are applied here rather than to `group`, so the body leans on
-   * its suspension while the wheels stay flat on the road — which is what
-   * actually happens, and what makes braking and cornering readable from behind.
+   * its suspension while the wheels stay flat on the road.
    */
   body: THREE.Group
   /** Front-left, front-right: these steer. */
   steering: THREE.Group[]
   /** All four spin groups, in the order FL, FR, RL, RR. */
   spinning: THREE.Group[]
+  /** Steering wheel, dash and arms. */
+  cockpit: Cockpit
+  /** The driver's head. Hidden when the camera is inside it. */
+  helmet: THREE.Object3D
+  /**
+   * See through the halo's pillar. A driver's two eyes look round either side of it;
+   * one camera cannot, and would lose the apex behind it.
+   */
+  fadePillar: (faded: boolean) => void
+  /** 0 is Corner Mode, 1 is flaps flat for the straight. */
+  setWings: (open: number) => void
+  /** The red light at the back, 0..1. It flashes while the car is harvesting. */
+  setRainLight: (level: number) => void
   dispose: () => void
 }
 
 export function buildCarMesh(): CarMesh {
+  const materials = createMaterials()
   const group = new THREE.Group()
   const body = new THREE.Group()
   group.add(body)
 
-  const bucket: Bucket = {}
+  const bucket: Bucket = { paint: [], carbon: [], metal: [], shadowed: [] }
   buildBodywork(bucket)
+  buildHalo(bucket)
   buildWings(bucket)
-  buildCockpit(bucket)
   buildSuspension(bucket)
 
-  const meshes = meshesFrom(bucket)
-  for (const mesh of meshes) body.add(mesh)
+  for (const name of Object.keys(bucket) as MaterialName[]) {
+    const mesh = new THREE.Mesh(merged(bucket[name]), materials[name])
+    mesh.name = name
+    body.add(mesh)
+    if (name === 'paint') {
+      // The livery is projected from the side: see `livery`.
+      const position = mesh.geometry.getAttribute('position')
+      const uv = mesh.geometry.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, (position.getZ(i) - CAR.tail) / CAR.length, position.getY(i))
+      }
+      body.add(new THREE.Mesh(buildLettering(mesh), materials.decal))
+    }
+  }
+
+  // Flaps, each hinged about its own group's origin.
+  const flap = (
+    hinge: [number, number, number],
+    span: number,
+    elements: [number, number, number, number][],
+  ): THREE.Group => {
+    const hinged = new THREE.Group()
+    hinged.position.set(...hinge)
+    const parts = elements.map(([chord, angle, y, z]) =>
+      wing({ span, chord, thickness: 0.09, camber: 0.12, angle, position: [0, y, z] }),
+    )
+    hinged.add(new THREE.Mesh(merged(parts), materials.carbon))
+    body.add(hinged)
+    return hinged
+  }
+  const frontFlap = flap([0, 0.15, 2.52], 1.76, [
+    [0.2, -0.3, 0.02, -0.02],
+    [0.15, -0.5, 0.075, -0.13],
+  ])
+  const rearFlap = flap([0, 0.79, -2.36], 0.985, [
+    [0.18, -0.42, 0.01, -0.02],
+    [0.14, -0.72, 0.085, -0.11],
+  ])
+
+  const light = new THREE.Mesh(plate(0.07, 0.09, 0.03, [0, 0.255, -2.41]), materials.light)
+  body.add(light)
+
+  const pillarMaterial = new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.5 })
+  const pillar = new THREE.Mesh(strut([0, 0.6, 0.8], [0, 0.85, 0.645], 0.017), pillarMaterial)
+  body.add(pillar)
+
+  const cockpit = buildCockpit()
+  const helmet = buildHelmet()
+  helmet.mesh.position.set(0, 0.7, 0.02)
+  body.add(cockpit.group, helmet.mesh)
 
   const steering: THREE.Group[] = []
   const spinning: THREE.Group[] = []
-
-  const corners = [
-    { z: CAR.frontAxle, x: -FRONT_TRACK, r: CAR.frontTyreRadius, w: CAR.frontTyreWidth, s: true },
-    { z: CAR.frontAxle, x: FRONT_TRACK, r: CAR.frontTyreRadius, w: CAR.frontTyreWidth, s: true },
-    { z: CAR.rearAxle, x: -REAR_TRACK, r: CAR.rearTyreRadius, w: CAR.rearTyreWidth, s: false },
-    { z: CAR.rearAxle, x: REAR_TRACK, r: CAR.rearTyreRadius, w: CAR.rearTyreWidth, s: false },
-  ]
-
-  for (const corner of corners) {
-    const { steer, spin } = buildWheel(corner.r, corner.w)
+  const front = { z: CAR.frontAxle, r: CAR.frontTyreRadius, w: CAR.frontTyreWidth, steers: true }
+  const rear = { z: CAR.rearAxle, r: CAR.rearTyreRadius, w: CAR.rearTyreWidth, steers: false }
+  for (const corner of [
+    { x: -FRONT_TRACK, ...front },
+    { x: FRONT_TRACK, ...front },
+    { x: -REAR_TRACK, ...rear },
+    { x: REAR_TRACK, ...rear },
+  ]) {
+    const { steer, spin } = buildWheel(corner.r, corner.w, materials)
     steer.position.set(corner.x, corner.r, corner.z)
     // Wheels hang off `group`, not `body`: the body leans, the wheels do not.
     group.add(steer)
-    if (corner.s) steering.push(steer)
+    if (corner.steers) steering.push(steer)
     spinning.push(spin)
   }
 
@@ -800,11 +742,31 @@ export function buildCarMesh(): CarMesh {
     body,
     steering,
     spinning,
+    cockpit,
+    helmet: helmet.mesh,
+    fadePillar(faded) {
+      pillarMaterial.transparent = faded
+      pillarMaterial.opacity = faded ? 0.3 : 1
+      pillarMaterial.needsUpdate = true
+    },
+    setWings(open) {
+      frontFlap.rotation.x = open * FRONT_FLAP_TRAVEL
+      rearFlap.rotation.x = open * REAR_FLAP_TRAVEL
+    },
+    setRainLight(level) {
+      materials.light.emissiveIntensity = level * 6
+    },
     dispose() {
       group.traverse((object) => {
         if (object instanceof THREE.Mesh) object.geometry.dispose()
       })
-      for (const material of Object.values(MATERIALS)) material.dispose()
+      for (const material of Object.values(materials)) {
+        if ('map' in material) material.map?.dispose()
+        material.dispose()
+      }
+      pillarMaterial.dispose()
+      cockpit.dispose()
+      helmet.dispose()
     },
   }
 }
