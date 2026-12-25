@@ -21,7 +21,9 @@ TypeScript · Vite · Three.js · custom vehicle physics · no install, static d
 >
 > **The circuit.** The current 4.927km, 19-corner Marina Bay layout from a surveyed
 > centreline, floodlit, with walls, debris fence, braking boards, skyline and landmarks in
-> their real places. One sample table feeds the road you see, the walls you hit, the grip
+> their real places. The pit lane is there too, traced from the map: it leaves after the
+> last corner, runs behind the pit wall past the garages, and rejoins inside Turn 1. You can
+> drive it, though nothing enforces a speed limit or services the car. One sample table feeds the road you see, the walls you hit, the grip
 > under each tyre and the laps you are credited with. Track widths, kerbs and wall distances
 > are estimates.
 >
@@ -118,3 +120,6 @@ MIT
 
 Marina Bay centreline adapted from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits)
 (MIT licence, Copyright (c) Tomislav Bacinger).
+
+Pit lane and pit building outlines traced from [OpenStreetMap](https://www.openstreetmap.org/copyright),
+© OpenStreetMap contributors, available under the Open Database Licence (ODbL).

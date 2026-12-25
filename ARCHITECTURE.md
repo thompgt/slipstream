@@ -281,8 +281,10 @@ slipstream/
     │   ├── layout.ts           # ← kerb, run-off and barrier widths. One place.
     │   ├── barriers.ts         # → the wall as a plane physics/ can solve
     │   ├── barriers.test.ts    # ← depth and normal, checked against a circle
+    │   ├── pit.ts              # ← the pit lane: its edges and its wall, along the lap
+    │   ├── pit.test.ts         # ← drivable end to end, and solid from both sides
     │   ├── track.test.ts
-    │   └── circuits/monza.ts
+    │   └── circuits/marinaBay.ts
     ├── input/
     │   └── index.ts            # keyboard + gamepad → InputState
     ├── ai/driver.ts            # placeholder — M4
@@ -302,6 +304,12 @@ slipstream/
     │   ├── trackMesh.ts        # ← the road, from the same samples physics reads
     │   ├── roadSurface.ts      # rubber, skids, joints and lamplight, drawn on the road per pixel
     │   ├── lampLight.ts        # where the lamps are and what they light, as arithmetic in the shader
+    │   ├── paint.ts            # painted run-off and the pit lane's surface and lines
+    │   ├── pits.ts             # pit building, gantries, pit-wall stands, the expressway
+    │   ├── city.ts             # skyline, water, grandstands and their crowds
+    │   ├── glow.ts             # ← one antialiased target, then bloom, sharpening and tone map
+    │   ├── gpuClock.ts         # how long the card took, where the browser will say
+    │   ├── pacing.ts           # ← drops resolution only when the card is what is late
     │   ├── facade.ts           # buildings: podiums and setbacks, with rooms behind the glass
     │   ├── surfaceTexture.ts   # procedural grain and stone relief, shared by the road and terrain
     │   ├── budget.test.ts      # ← draw calls and triangles, against a six-car grid
