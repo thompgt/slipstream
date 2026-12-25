@@ -33,7 +33,9 @@ describe('engineRpm', () => {
     for (let gear = 2; gear <= setup.gearbox.ratios.length; gear++) {
       // Non-strict: at 40m/s the low gears are both pinned on the limiter, and
       // clamping to it is the correct behaviour, not a monotonicity failure.
-      expect(engineRpm(speed, gear, setup)).toBeLessThanOrEqual(engineRpm(speed, gear - 1, setup))
+      expect(engineRpm(speed, gear, setup)).toBeLessThanOrEqual(
+        engineRpm(speed, gear - 1, setup),
+      )
     }
     // Strictly decreasing wherever the limiter isn't in play.
     expect(engineRpm(speed, 8, setup)).toBeLessThan(engineRpm(speed, 5, setup))

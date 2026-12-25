@@ -170,7 +170,8 @@ export function resolveWalls(
     // moment is the component of that normal across the car's own axis, which is
     // why a square hit produces no rotation and a clipped nose produces plenty.
     const acrossCar = normalX * cosH - normalZ * sinH
-    const moment = (normalImpulse * chassis.mass * arm * acrossCar * SPIN) / chassis.yawInertia
+    const moment =
+      (normalImpulse * chassis.mass * arm * acrossCar * SPIN) / chassis.yawInertia
 
     // Clamped: an impulse resolved in one step is not a physical impulse, and
     // without a bound a fast enough clip hands the car a yaw rate no amount of
