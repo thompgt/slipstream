@@ -17,6 +17,7 @@
 import * as THREE from 'three'
 import { lerp, lerpAngle } from '../core/math'
 import type { World } from '../core/world'
+import { buildTrackIndex, createTrackPosition, locate } from '../track/query'
 import type { TrackData } from '../track/spline'
 import { buildCarMesh, CAR } from './carMesh'
 import { cameraSetup, type CameraSetup } from './cameraSetup'
@@ -35,6 +36,7 @@ import {
 import { buildCity } from './city'
 import { createGlow } from './glow'
 import { buildVisor, createHead } from './helmetCam'
+import { LAMP_REACH } from './lampLight'
 import { createPacer } from './pacing'
 import { buildReflections, buildSky, floodDirection, FLOOD, SKY } from './sky'
 import { disposeGrain, groundGrain, sharpenGrain } from './surfaceTexture'
@@ -228,7 +230,11 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       object.receiveShadow = true
     }
   })
+  car.add(carMesh.contact)
   stage.add(car)
+
+  const lapIndex = track ? buildTrackIndex(track) : null
+  const onTrack = createTrackPosition()
 
   const glow = createGlow(renderer, scene, camera)
   const pace = createPacer(renderer.getPixelRatio())
@@ -324,6 +330,23 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         for (const steered of carMesh.steering) steered.rotation.y = wheels.steer
         for (const [i, spin] of carMesh.spinning.entries()) {
           spin.rotation.x += i < 2 ? wheels.frontSpin : wheels.rearSpin
+        }
+
+        // At 45kph a wheel goes round six times a second, and nobody can read it.
+        carMesh.setTurning(Math.abs(telemetry.speed) > 12)
+
+        if (lapIndex) {
+          // The lamps are placed by distance round the lap, so the paint has to know
+          // how far round it is.
+          locate(lapIndex, x, z, onTrack)
+          const { road } = carMesh
+          road.at.value.set(x, z, onTrack.distanceAlong)
+          road.across.value.set(
+            onTrack.lateralOffset,
+            onTrack.width + onTrack.wallRight - LAMP_REACH,
+          )
+          road.way.value.set(Math.cos(onTrack.heading), Math.sin(onTrack.heading))
+          scene.environmentRotation.y = -onTrack.heading
         }
 
         const attitude = bodyAttitude(telemetry.longitudinalG, telemetry.lateralG)

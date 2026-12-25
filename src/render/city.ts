@@ -177,9 +177,7 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
 
   // --- National Gallery and its dome -------------------------------------------
   const gallery = marinaBayPlace(LANDMARKS.gallery)
-  parts.push(
-    lit(new THREE.BoxGeometry(60, 24, 130).translate(gallery.x, 12, gallery.z), 0xd8c29a, 0.5),
-  )
+  blocks.push({ ...gallery, width: 60, depth: 130, height: 24, heading: 0, facade: FACADE.flats })
   parts.push(
     lit(
       new THREE.SphereGeometry(13, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)
@@ -192,9 +190,7 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
 
   // --- Fullerton Hotel: warm, square and solid ---------------------------------
   const fullerton = marinaBayPlace(LANDMARKS.fullerton)
-  parts.push(
-    lit(new THREE.BoxGeometry(62, 36, 78).translate(fullerton.x, 18, fullerton.z), 0xf0c98a, 0.62),
-  )
+  blocks.push({ ...fullerton, width: 62, depth: 78, height: 36, heading: 0, facade: FACADE.flats })
 
   const mesh = new THREE.Mesh(
     mergeGeometries(parts),

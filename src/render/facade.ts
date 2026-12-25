@@ -148,7 +148,7 @@ const FRAGMENT = /* glsl */ `
         float drawn = fract(mood * 13.0);
         shade = mix(shade, 0.42, step(1.0 - drawn, f.y) * step(0.35, fract(mood * 29.0)));
       }
-      if (kind == 3.0) { lamp = vec3(1.0, 0.96, 0.9); power = 0.55 + 0.4 * mood; }
+      if (kind == 3.0) { lamp = vec3(1.0, 0.96, 0.9); power = 0.3 + 0.3 * mood; }
       if (kind == 2.0 && street < 5.2) power = 0.5 + 0.4 * mood;
       roomLight = lamp * lit * power * shade * glass * 0.42;
       glassAmount = glass;
@@ -253,7 +253,8 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
  * single extruded boxes is a city of toy bricks.
  */
 export function massing(block: Block): Block[] {
-  if (block.facade === FACADE.pit || block.facade === FACADE.hotel) return [block]
+  // Something particular, not a stand-in for whatever is really there.
+  if (block.facade !== undefined) return [block]
   const dice = Math.abs(Math.sin(block.x * 3.7 + block.z * 9.1) * 9713.3) % 1
   const inset = (
     from: Block,

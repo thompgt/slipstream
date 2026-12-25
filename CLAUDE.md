@@ -17,9 +17,10 @@ choose the real thing. Anything that exists purely to flatter the player is wron
 
 ### What that means visually
 
-The current build looks like a prototype: flat lighting, untextured boxes, a wireframe
-grid, one hardcoded red car. Everything below is the direction to move in, not a
-description of what exists.
+Marina Bay and the Ferrari are drawn this way now: worn asphalt lit by its own lamps,
+buildings with rooms in them, bodywork with dark crevices. All of it is procedural, with
+no downloaded models or textures. Motion blur, tyre smoke, sparks and visible damage are
+still direction, not description.
 
 - **Photographic, not stylised.** Physically-based materials, real-world albedo values,
   an sRGB/ACES tone-mapped pipeline, correct exposure. No flat-shaded primaries, no

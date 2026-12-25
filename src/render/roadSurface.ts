@@ -48,7 +48,7 @@ export function roadMaterial(): THREE.MeshStandardMaterial {
     // Multiplies the band colours: the lines stay painted, they stop being flat.
     map: surfaceGrain(),
     normalMap: asphaltRelief(),
-    normalScale: new THREE.Vector2(0.24, 0.24),
+    normalScale: new THREE.Vector2(0.17, 0.17),
     roughness: 0.8,
     envMapIntensity: 0.35,
     metalness: 0,
@@ -165,11 +165,14 @@ export function roadMaterial(): THREE.MeshStandardMaterial {
           vec2 cs = vAlong.yz;
           vec3 roadNormal = vec3(-n.x * cs.x - n.z * cs.y, n.y, -n.x * cs.y + n.z * cs.x);
           vec3 roadEye = vec3(eye.x * cs.x - eye.z * cs.y, eye.y, eye.x * cs.y + eye.z * cs.x);
+          // Far off a stone is smaller than a pixel, and would only sparkle.
+          float far = smoothstep(1.5, 11.0, distance(vec3(-cameraPosition.x, cameraPosition.yz), vRoad));
+          roadNormal = normalize(mix(roadNormal, vec3(0.0, 1.0, 0.0), far));
           vec3 p = vec3(vAcross.x, 0.0, vAlong.x);
           reflectedLight.directDiffuse +=
             LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 0.85;
           reflectedLight.directSpecular +=
-            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.42;
+            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.32;
         }
         `,
       )

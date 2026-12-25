@@ -36,11 +36,11 @@ const KERB_BLOCK = 1.5
 
 const COLOURS: Record<SurfaceType | 'line', number> = {
   asphalt: 0x3b3c3e,
-  concrete: 0x57554f,
+  concrete: 0x4b4944,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
-  line: 0xb9bab8,
+  line: 0x979896,
 }
 
 /** Vertical offsets, m. Small enough to be a texture substitute, not a ramp. */

@@ -139,7 +139,7 @@ export function asphaltRelief(): THREE.DataTexture {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       height[y * size + x] =
-        valueNoise(x / 2, y / 2, size / 2) + 0.7 * valueNoise(x / 5.12, y / 5.12, size / 5.12)
+        valueNoise(x / 2, y / 2, size / 2) + 0.22 * valueNoise(x / 5.12, y / 5.12, size / 5.12)
     }
   }
   const data = new Uint8Array(size * size * 4)

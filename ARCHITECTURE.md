@@ -297,6 +297,8 @@ slipstream/
     │   ├── carMesh.ts          # ← lofted 2026-regulation car, merged by material
     │   ├── carMotion.ts        # ← steer/spin/lean tuning. Render-side, not the car.
     │   ├── trackside.ts        # barriers, boards, tyre stacks, trees, grandstand
+    │   ├── carShade.ts         # crevices, carbon weave and the lamps sliding over the paint
+    │   ├── tyres.ts            # the carcass and its lettering, still and turning
     │   ├── trackMesh.ts        # ← the road, from the same samples physics reads
     │   ├── roadSurface.ts      # rubber, skids, joints and lamplight, drawn on the road per pixel
     │   ├── lampLight.ts        # where the lamps are and what they light, as arithmetic in the shader

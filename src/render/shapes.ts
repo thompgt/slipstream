@@ -33,6 +33,11 @@ export interface Section {
    * round, the floor is flat, the sidepod is in between.
    */
   squareness: number
+  /**
+   * How far the bottom is pulled in towards the middle of the car, m. This is a
+   * sidepod's undercut. Only for sections off the centreline.
+   */
+  tuck?: number
 }
 
 const RADIAL = 32
@@ -75,8 +80,10 @@ export function loft(sections: Section[]): THREE.BufferGeometry {
 
     const cos = Math.cos(theta)
     const sin = Math.sin(theta)
+    // Eased in below the waist, so there is no crease where it starts.
+    const tuck = Math.sign(cx) * (section.tuck ?? 0) * Math.max(-sin, 0) ** 1.4
     return [
-      cx + section.halfWidth * Math.sign(cos) * Math.abs(cos) ** exponent,
+      cx - tuck + section.halfWidth * Math.sign(cos) * Math.abs(cos) ** exponent,
       cy + halfHeight * Math.sign(sin) * Math.abs(sin) ** exponent,
     ]
   }
@@ -151,7 +158,7 @@ export function loft(sections: Section[]): THREE.BufferGeometry {
  * Fill in between sections with a curve, so a handful of numbers gives bodywork
  * that catches the light as one surface instead of a row of facets.
  */
-export function smooth(sections: Section[], steps = 6): Section[] {
+export function smooth(sections: Section[], steps = 5): Section[] {
   const curve = (a: number, b: number, c: number, d: number, t: number): number =>
     b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
   const out: Section[] = []
@@ -175,6 +182,7 @@ export function smooth(sections: Section[], steps = 6): Section[] {
         bottom: at((s) => s.bottom),
         top: at((s) => s.top),
         squareness: at((s) => s.squareness),
+        tuck: at((s) => s.tuck ?? 0),
       })
     }
   }
@@ -271,59 +279,108 @@ export function panel(
 
 // --- aerofoils ---------------------------------------------------------------
 
-/**
- * A wing element: a cambered section swept across the span.
- *
- * Camber is negative — the section bows downward — because these make downforce.
- * It is visible from the side of the car and from any chase camera angle looking
- * down at the front wing, which is most of them.
- */
-export function wing(options: {
-  span: number
+/** A wing's section at one point across the car. */
+export interface Station {
+  x: number
+  /** The leading edge. */
+  y: number
+  z: number
   chord: number
-  thickness: number
-  camber: number
-  /** Radians, nose-down positive. */
+  /** Radians, trailing edge up. These make downforce, so it is always up. */
   angle: number
-  position: [number, number, number]
-}): THREE.BufferGeometry {
-  const { span, chord, thickness, camber, angle, position } = options
-  const steps = 14
+}
 
-  const shape = new THREE.Shape()
-  const upper: THREE.Vector2[] = []
-  const lower: THREE.Vector2[] = []
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    const x = t * chord
-    // Parabolic camber line, and a thickness that tapers to a point at the
-    // trailing edge — a wing with a blunt trailing edge reads as a plank.
-    const mean = -camber * 4 * t * (1 - t) * chord
-    const half = (thickness * chord * Math.sin(Math.PI * t ** 0.7) * (1 - t * 0.85)) / 2
-    upper.push(new THREE.Vector2(x, mean + half))
-    lower.push(new THREE.Vector2(x, mean - half))
+/**
+ * A wing element, skinned from sections across the span.
+ *
+ * One aerofoil pulled straight across is a plank. Real elements sweep back, twist and
+ * droop from the middle to the tip, and that curve catching the light is what the
+ * eye reads as a wing.
+ */
+export function foil(stations: Station[], thickness = 0.09, camber = 0.09): THREE.BufferGeometry {
+  const steps = 7
+  // Once round the section: along the top to the trailing edge, and back below.
+  const outline: [along: number, up: number][] = []
+  const at = (t: number, side: number): [number, number] => {
+    const half = (thickness * Math.sin(Math.PI * t ** 0.62) * (1 - t * 0.82)) / 2
+    return [t, -camber * 4 * t * (1 - t) + side * (half + 0.004)]
   }
+  for (let i = 0; i <= steps; i++) outline.push(at((i / steps) ** 1.4, 1))
+  for (let i = steps; i >= 0; i--) outline.push(at((i / steps) ** 1.4, -1))
 
-  shape.moveTo(upper[0]!.x, upper[0]!.y)
-  for (const p of upper.slice(1)) shape.lineTo(p.x, p.y)
-  for (const p of lower.reverse()) shape.lineTo(p.x, p.y)
-  shape.closePath()
+  const ring = outline.length
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  for (const s of stations) {
+    const [cos, sin] = [Math.cos(s.angle), Math.sin(s.angle)]
+    for (const [along, up] of outline) {
+      positions.push(
+        s.x,
+        s.y + (along * sin + up * cos) * s.chord,
+        s.z - (along * cos - up * sin) * s.chord,
+      )
+      uvs.push(s.x, along)
+    }
+  }
+  for (let i = 0; i < stations.length - 1; i++) {
+    for (let k = 0; k < ring; k++) {
+      const [a, b] = [i * ring + k, i * ring + ((k + 1) % ring)]
+      indices.push(a, a + ring, b, b, a + ring, b + ring)
+    }
+  }
+  // The two ends, each with its own corners so it keeps its own edge.
+  for (const end of [0, stations.length - 1]) {
+    const base = positions.length / 3
+    for (let k = 0; k < ring; k++) {
+      const from = (end * ring + k) * 3
+      positions.push(positions[from]!, positions[from + 1]!, positions[from + 2]!)
+      uvs.push(0, 0)
+    }
+    for (let k = 1; k < ring - 1; k++) {
+      if (end === 0) indices.push(base, base + k, base + k + 1)
+      else indices.push(base, base + k + 1, base + k)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
 
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: span,
+/** Half a wing's stations, from the middle out, completed to the other side. */
+export const symmetric = (half: Station[]): Station[] => [
+  ...half
+    .filter((s) => s.x > 0)
+    .map((s) => ({ ...s, x: -s.x }))
+    .reverse(),
+  ...half,
+]
+
+/**
+ * A flat shape seen from the side of the car, z and height, given a thickness and set
+ * at `x`. Endplates and fins.
+ */
+export function cutout(
+  outline: THREE.Shape,
+  thickness: number,
+  x: number,
+  bend: (z: number, y: number) => number = () => 0,
+): THREE.BufferGeometry {
+  const geometry = new THREE.ExtrudeGeometry(outline, {
+    depth: thickness,
     bevelEnabled: false,
-    curveSegments: 1,
+    curveSegments: 6,
   })
-
-  // The shape is drawn chordwise in x and extruded in z; the car needs chord in
-  // z and span in x. Rotate to that, set the incidence about the span axis, then
-  // centre and place — `center()` last, so `position` means the middle of the
-  // element regardless of how the rotations moved it off the origin.
-  geometry.rotateY(-Math.PI / 2)
-  geometry.rotateX(angle)
-  geometry.center()
-  geometry.translate(position[0], position[1], position[2])
+  // Drawn along x; the car runs along z.
+  geometry.translate(0, 0, -thickness / 2).rotateY(-Math.PI / 2)
+  const position = geometry.getAttribute('position')
+  for (let i = 0; i < position.count; i++) {
+    position.setX(i, position.getX(i) + x + bend(position.getZ(i), position.getY(i)))
+  }
+  geometry.computeVertexNormals()
   return geometry
 }
 
@@ -345,6 +402,31 @@ export function strut(
     b.clone().sub(a).normalize(),
   )
   geometry.applyQuaternion(orientation)
+  geometry.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+  return geometry
+}
+
+/**
+ * A suspension leg: a flattened tube, thin from ahead and deep from the side. Round
+ * ones are what make a model kit look like a model kit.
+ */
+export function blade(
+  from: [number, number, number],
+  to: [number, number, number],
+  chord: number,
+  thickness = chord * 0.3,
+): THREE.BufferGeometry {
+  const a = new THREE.Vector3(...from)
+  const b = new THREE.Vector3(...to)
+  const geometry = new THREE.CylinderGeometry(0.5, 0.5, a.distanceTo(b), 8, 1, true)
+  geometry.scale(thickness, 1, chord)
+  const along = b.clone().sub(a).normalize()
+  const across = along
+    .clone()
+    .cross(new THREE.Vector3(0, 0, 1))
+    .normalize()
+  const back = across.clone().cross(along)
+  geometry.applyMatrix4(new THREE.Matrix4().makeBasis(across, along, back))
   geometry.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
   return geometry
 }
