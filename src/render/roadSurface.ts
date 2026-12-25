@@ -42,8 +42,12 @@ export function rubberLine(track: TrackData): Float32Array {
   return line.map((at, i) => at * Math.max(samples[i]!.width - 1.5, 0))
 }
 
-export function roadMaterial(): THREE.MeshStandardMaterial {
+/** @param over Drawn on top of the road: paint, and the pit lane. */
+export function roadMaterial(over = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
+    polygonOffset: over,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
     vertexColors: true,
     // Multiplies the band colours: the lines stay painted, they stop being flat.
     map: surfaceGrain(),
@@ -121,7 +125,7 @@ export function roadMaterial(): THREE.MeshStandardMaterial {
           float o = x - vAcross.z;
           float tracks = exp(-pow((abs(o) - 0.78) / 0.34, 2.0));
           wear = road * (0.62 * exp(-o * o / 5.5) + 0.38 * tracks) * (0.62 + 0.55 * fine);
-          tone *= 1.0 - 0.56 * wear;
+          tone *= 1.0 - 0.42 * wear;
 
           // Skids, in pairs, here and there.
           float cell = floor(s / 26.0);
@@ -170,9 +174,9 @@ export function roadMaterial(): THREE.MeshStandardMaterial {
           roadNormal = normalize(mix(roadNormal, vec3(0.0, 1.0, 0.0), far));
           vec3 p = vec3(vAcross.x, 0.0, vAlong.x);
           reflectedLight.directDiffuse +=
-            LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 0.85;
+            LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 1.05;
           reflectedLight.directSpecular +=
-            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.32;
+            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.1;
         }
         `,
       )

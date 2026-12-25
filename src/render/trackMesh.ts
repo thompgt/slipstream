@@ -21,7 +21,7 @@
  */
 
 import * as THREE from 'three'
-import { KERB_WIDTH } from '../track/layout'
+import { KERB_WIDTH, outerLateral } from '../track/layout'
 import type { SurfaceType, TrackData, TrackSample } from '../track/spline'
 import { paintTexture } from './canvas'
 import { random } from './random'
@@ -30,17 +30,17 @@ import { roadMaterial, rubberLine } from './roadSurface'
 import { TILE_METRES } from './surfaceTexture'
 
 /** Painted line width, m. */
-const LINE_WIDTH = 0.15
+const LINE_WIDTH = 0.2
 /** Length of one red or white kerb block, m. */
 const KERB_BLOCK = 1.5
 
 const COLOURS: Record<SurfaceType | 'line', number> = {
-  asphalt: 0x3b3c3e,
-  concrete: 0x4b4944,
+  asphalt: 0x5d5d5c,
+  concrete: 0x5a5853,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
-  line: 0x979896,
+  line: 0xc9c9c4,
 }
 
 /** Vertical offsets, m. Small enough to be a texture substitute, not a ramp. */
@@ -95,7 +95,7 @@ function bandsAt(sample: TrackSample, bands: Band[]): Band[] {
   const line = COLOURS.line
 
   bands[0] = {
-    from: -Math.max(w + sample.wallLeft + 0.2, outer),
+    from: -Math.max(outerLateral(sample, -1) + 0.2, outer),
     to: -outer,
     colour: leftRunoff,
     lift: runoffLift(sample.runoffLeft),
@@ -275,9 +275,9 @@ function kerbPaint(): THREE.CanvasTexture | null {
   const height = 128
   const dice = random(0x4e2b)
   const texture = paintTexture(width, height, (g) => {
-    g.fillStyle = '#8e1a14'
+    g.fillStyle = '#c3221a'
     g.fillRect(0, 0, width / 2, height)
-    g.fillStyle = '#b4b3ad'
+    g.fillStyle = '#dddbd4'
     g.fillRect(width / 2, 0, width / 2, height)
     // Ribs across the kerb, one every 12cm.
     for (let x = 0; x < width; x += 20.5) {

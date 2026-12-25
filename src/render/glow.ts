@@ -148,7 +148,10 @@ export function createGlow(
     frame.setSize(size.x, size.y)
     levels.forEach((level, i) => {
       const shrink = 4 * 2 ** i
-      level.setSize(Math.max(1, Math.ceil(size.x / shrink)), Math.max(1, Math.ceil(size.y / shrink)))
+      level.setSize(
+        Math.max(1, Math.ceil(size.x / shrink)),
+        Math.max(1, Math.ceil(size.y / shrink)),
+      )
     })
   }
   resize()

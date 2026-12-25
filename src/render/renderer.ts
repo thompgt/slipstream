@@ -39,6 +39,7 @@ import { createGpuClock } from './gpuClock'
 import { buildVisor, createHead } from './helmetCam'
 import { LAMP_REACH } from './lampLight'
 import { createPacer } from './pacing'
+import { buildPaint } from './paint'
 import { buildReflections, buildSky, floodDirection, FLOOD, SKY } from './sky'
 import { disposeGrain, groundGrain, sharpenGrain } from './surfaceTexture'
 import { buildGridPaint, buildKerbs, buildTrackMesh, trackBounds } from './trackMesh'
@@ -103,7 +104,10 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
 
   // No antialiasing of the canvas itself: the scene is smoothed in its own target
   // before it gets there, and only one full-screen triangle is ever drawn here.
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  const renderer = new THREE.WebGLRenderer({
+    antialias: false,
+    powerPreference: 'high-performance',
+  })
   // Capped at 1.5: past that the difference is hard to see and easy to pay for.
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
   renderer.setSize(window.innerWidth, window.innerHeight)
@@ -206,7 +210,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
 
   const trackMesh = track ? buildTrackMesh(track) : null
   if (track && trackMesh) {
-    trackMesh.add(buildKerbs(track), buildGridPaint(track))
+    trackMesh.add(buildPaint(track), buildKerbs(track), buildGridPaint(track))
     stage.add(trackMesh)
   }
 

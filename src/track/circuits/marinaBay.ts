@@ -10,6 +10,8 @@
  * after another, and hardly anywhere to breathe.
  */
 
+import { outerLateral } from '../layout'
+import { pitAt, type PitLayout } from '../pit'
 import { buildTrack, type TrackData, type TrackNode } from '../spline'
 import { survey, type LonLat } from '../survey'
 import { MARINA_BAY_SURVEY } from './marinaBaySurvey'
@@ -24,12 +26,14 @@ export interface Corner {
   side: 1 | -1
   /** Extra run-off on the outside, m, on top of `WALL`. */
   runoff: number
+  /** The same on the inside, where there is a painted apron behind the kerb. */
+  apron?: number
 }
 
 export const MARINA_BAY_CORNERS: readonly Corner[] = [
-  { number: 1, name: 'Sheares', from: 268, to: 312, side: -1, runoff: 9 },
+  { number: 1, name: 'Sheares', from: 268, to: 312, side: -1, runoff: 14 },
   { number: 2, from: 320, to: 396, side: 1, runoff: 3 },
-  { number: 3, from: 408, to: 474, side: -1, runoff: 6 },
+  { number: 3, from: 408, to: 474, side: -1, runoff: 6, apron: 5 },
   { number: 5, from: 768, to: 908, side: 1, runoff: 3 },
   { number: 7, name: 'Memorial', from: 1640, to: 1690, side: -1, runoff: 11 },
   { number: 8, from: 1862, to: 1902, side: 1, runoff: 6 },
@@ -61,8 +65,35 @@ export const MARINA_BAY_STRAIGHTS: readonly (readonly [from: number, to: number]
 /** Road edge to wall where there is no run-off, m: a kerb's width and a bit. */
 const WALL = 1.9
 
+/** Between the line and the wall opposite the pits: a painted strip, m. */
+const STRAIGHT_STRIP = 3.4
+
 /** Official lap length, m. */
 const LENGTH = 4927
+
+/**
+ * The pit lane, from the way OpenStreetMap contributors have traced it (ODbL): off
+ * the road after turn 18, inside the last corner, past the garages, inside turn 1
+ * and back on the way to turn 3. The widths are estimates, like the road's.
+ */
+export const MARINA_BAY_PIT: PitLayout = {
+  keys: [
+    { at: -321, inner: 5.6, outer: 7.5 },
+    { at: -296, inner: 6.4, outer: 10.6 },
+    { at: -266, inner: 10.2, outer: 15.6 },
+    { at: -232, inner: 11, outer: 17 },
+    { at: -198, inner: 9.6, outer: 21.5 },
+    { at: 200, inner: 9.6, outer: 21.5 },
+    { at: 246, inner: 11.4, outer: 17.6 },
+    { at: 300, inner: 11.2, outer: 16.6 },
+    { at: 336, inner: 9.6, outer: 14.8 },
+    { at: 384, inner: 5.6, outer: 10.5 },
+  ],
+  wall: [-214, 222],
+}
+
+/** The garages, m from the line. */
+export const MARINA_BAY_GARAGES = [-190, 158] as const
 
 const between = (at: number, from: number, to: number): boolean =>
   from <= to ? at >= from && at <= to : at >= from || at <= to
@@ -101,7 +132,8 @@ export const marinaBayPlace = (at: LonLat): { x: number; z: number } => {
 export function marinaBay(): TrackData {
   const nodes: TrackNode[] = lap.points.map(({ x, z, distance: at }) => {
     let wallLeft = WALL
-    let wallRight = WALL
+    let wallRight =
+      WALL + (STRAIGHT_STRIP - WALL) * Math.max(window(at, 4735, 4931, 40), window(at, 0, 230, 40))
     let kerbLeft = false
     let kerbRight = false
 
@@ -117,6 +149,12 @@ export function marinaBay(): TrackData {
         kerbLeft ||= exit
       } else {
         wallRight = Math.max(wallRight, WALL + open)
+        if (corner.apron) {
+          wallLeft = Math.max(
+            wallLeft,
+            WALL + corner.apron * window(at, corner.from, corner.to, 24),
+          )
+        }
         kerbLeft ||= inside
         kerbRight ||= exit
       }
@@ -136,9 +174,16 @@ export function marinaBay(): TrackData {
     }
   })
 
-  return buildTrack(nodes, {
+  const track = buildTrack(nodes, {
     name: 'Marina Bay',
     sectorFractions: [0.31, 0.66],
     targetLength: LENGTH,
   })
+  for (const sample of track.samples) {
+    const at = sample.distance > track.length / 2 ? sample.distance - track.length : sample.distance
+    const pit = pitAt(MARINA_BAY_PIT, at)
+    // Over once the road's own run-off reaches as far as the lane does.
+    if (pit && pit.outer > outerLateral(sample, -1)) sample.pit = pit
+  }
+  return track
 }
