@@ -18,10 +18,30 @@ import { random } from './random'
 import { offsetPoint, wallAt } from './trackside'
 
 /** Planted as avenues, both sides and evenly, m from the line. */
-const AVENUES: readonly (readonly [from: number, to: number])[] = [
+const AVENUES: readonly (readonly [from: number, to: number, side?: number])[] = [
   [500, 760],
   [905, 1640],
+  // Round the memorial park and the cathedral, down Connaught Drive to the river, and
+  // along the park by the water.
+  [1716, 1856, 1],
+  [1924, 2030],
+  [2110, 2284, 1],
+  [2484, 2682, -1],
+  [2690, 2768],
+  [3250, 3440],
 ]
+
+/** Nothing planted here: forecourts, and the view of the Padang. */
+const OPEN: readonly (readonly [from: number, to: number, side: number])[] = [
+  [2286, 2520, 1],
+  [2130, 2484, -1],
+  [2850, 2990, 1],
+]
+const covers = (
+  ranges: readonly (readonly [from: number, to: number, side?: number])[],
+  at: number,
+  side: number,
+): boolean => ranges.some(([a, b, only]) => at >= a && at <= b && (only ?? side) === side)
 
 /** The heads of the crown: middle and radius, m. */
 const HEADS: readonly (readonly [x: number, y: number, z: number, r: number])[] = [
@@ -146,13 +166,14 @@ export function buildTrees(
   const places: { x: number; z: number; scale: number; light: [number, number, number] }[] = []
   for (let i = 0; i < track.samples.length; i += 7) {
     const sample = track.samples[i]!
-    const avenue = AVENUES.some(([a, b]) => sample.distance >= a && sample.distance <= b)
     for (const side of [-1, 1]) {
+      const avenue = covers(AVENUES, sample.distance, side)
+      const open = covers(OPEN, sample.distance, side)
       // Two deep, so the gaps between the near ones are filled by the far ones.
       for (const row of [6.8, 18]) {
         const chance = row > 7 ? (avenue ? 0.36 : 0.15) : avenue ? 0.93 : 0.36
         const [roll, wander, grown] = [dice(), dice(), dice()]
-        if (roll > chance) continue
+        if (roll > chance || open) continue
         const out = row + wander * (avenue && row < 7 ? 1.2 : 7)
         const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * out)
         const clear = clearance(x, z)
