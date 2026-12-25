@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import type { Car } from '../core/world'
 import type { CameraRig } from './cameras'
 import { approach } from './carMotion'
-import { LAMP_SPACING } from './trackMesh'
+import { LAMP_SPACING } from './lampLight'
 
 const EYE = { x: 0, y: 0.742, z: 0.12 }
 /** Aim, as a drop over the distance ahead. Low enough to keep the dash in view. */

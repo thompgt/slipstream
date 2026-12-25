@@ -23,24 +23,24 @@
 import * as THREE from 'three'
 import { KERB_WIDTH } from '../track/layout'
 import type { SurfaceType, TrackData, TrackSample } from '../track/spline'
-import { surfaceGrain, TILE_METRES } from './surfaceTexture'
+import { paintTexture } from './canvas'
+import { random } from './random'
+import { LAMP_REACH } from './lampLight'
+import { roadMaterial, rubberLine } from './roadSurface'
+import { TILE_METRES } from './surfaceTexture'
 
 /** Painted line width, m. */
 const LINE_WIDTH = 0.15
 /** Length of one red or white kerb block, m. */
 const KERB_BLOCK = 1.5
 
-const COLOURS: Record<SurfaceType | 'line' | 'groove' | 'kerbRed' | 'kerbWhite', number> = {
-  asphalt: 0x4a4c50,
-  concrete: 0x55575a,
+const COLOURS: Record<SurfaceType | 'line', number> = {
+  asphalt: 0x3b3c3e,
+  concrete: 0x57554f,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
-  line: 0xd8dade,
-  // Rubber laid down where every car drives.
-  groove: 0x2e2f32,
-  kerbRed: 0xb03428,
-  kerbWhite: 0xcfd2d6,
+  line: 0xb9bab8,
 }
 
 /** Vertical offsets, m. Small enough to be a texture substitute, not a ramp. */
@@ -56,8 +56,6 @@ interface Band {
   from: number
   to: number
   colour: number
-  /** Colour at the right edge, where it differs from the left. */
-  colourTo?: number
   lift: number
 }
 
@@ -105,10 +103,9 @@ function bandsAt(sample: TrackSample, bands: Band[]): Band[] {
   bands[1] = { from: -outer, to: -w, colour: leftRunoff, lift: runoffLift(sample.runoffLeft) }
   bands[2] = { from: -w, to: -w + LINE_WIDTH, colour: line, lift: 0 }
   const inner = w - LINE_WIDTH
-  const groove = COLOURS.groove
-  bands[3] = { from: -inner, to: -w * 0.45, colour: road, colourTo: groove, lift: 0 }
-  bands[4] = { from: -w * 0.45, to: w * 0.45, colour: groove, lift: 0 }
-  bands[5] = { from: w * 0.45, to: inner, colour: groove, colourTo: road, lift: 0 }
+  bands[3] = { from: -inner, to: -w * 0.45, colour: road, lift: 0 }
+  bands[4] = { from: -w * 0.45, to: w * 0.45, colour: road, lift: 0 }
+  bands[5] = { from: w * 0.45, to: inner, colour: road, lift: 0 }
   bands[6] = { from: w - LINE_WIDTH, to: w, colour: line, lift: 0 }
   bands[7] = { from: w, to: outer, colour: rightRunoff, lift: runoffLift(sample.runoffRight) }
   bands[8] = {
@@ -125,13 +122,6 @@ export const BANDS = 9
 export const VERTICES_PER_SAMPLE = BANDS * 2
 /** Samples per culled piece of road, about 160m. */
 const CHUNK = 80
-/** Metres between lamps, shared with `trackside` so the pools sit under them. */
-export const LAMP_SPACING = 28
-
-/** How brightly the lamps light the road at this distance round the lap. */
-const pool = (distance: number): number =>
-  0.86 + 0.14 * Math.cos((distance / LAMP_SPACING) * Math.PI * 2)
-
 export function buildTrackMesh(track: TrackData): THREE.Group {
   const samples = track.samples
   const count = samples.length
@@ -155,6 +145,10 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
   // distance along the lap up — rather than per-band, so the aggregate runs
   // continuously across the white line instead of restarting at every edge.
   const uvs = new Float32Array(rows * VERTICES_PER_SAMPLE * 2)
+  // What `roadSurface` draws the wear and the lamplight from.
+  const across = new Float32Array(rows * VERTICES_PER_SAMPLE * 4)
+  const lap = new Float32Array(rows * VERTICES_PER_SAMPLE * 3)
+  const rubber = rubberLine(track)
   // The loop closes, so there are exactly as many segments as samples.
   const indices = new Uint32Array(count * BANDS * 6)
 
@@ -188,8 +182,7 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
       const band = bands[b]!
       for (let edge = 0; edge < 2; edge++) {
         const lateral = edge === 0 ? band.from : band.to
-        colour.setHex(edge === 0 ? band.colour : (band.colourTo ?? band.colour))
-        colour.multiplyScalar(pool(along))
+        colour.setHex(band.colour)
         const vertex = (i * VERTICES_PER_SAMPLE + b * 2 + edge) * 3
 
         positions[vertex] = sample.x + rightX * lateral
@@ -200,7 +193,11 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
         colours[vertex + 1] = colour.g
         colours[vertex + 2] = colour.b
 
-        const uv = (i * VERTICES_PER_SAMPLE + b * 2 + edge) * 2
+        const at = i * VERTICES_PER_SAMPLE + b * 2 + edge
+        const lamps = sample.width + sample.wallRight - LAMP_REACH
+        across.set([lateral, sample.width, rubber[i % count]!, lamps], at * 4)
+        lap.set([along, rightX, -rightZ], at * 3)
+        const uv = at * 2
         uvs[uv] = lateral / TILE_METRES
         uvs[uv + 1] = along / tileAlong
       }
@@ -228,21 +225,7 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
     }
   }
 
-  const grain = surfaceGrain()
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    // Multiplies the band colours rather than replacing them: kerbs stay red and
-    // white and the lines stay painted, they just stop being flat.
-    map: grain,
-    // The same map on roughness, so the aggregate catches the sun unevenly.
-    // Tarmac that reflects perfectly uniformly is tarmac that looks like felt.
-    roughnessMap: grain,
-    // Polished street asphalt, not a rough circuit surface: under lamps it has a
-    // sheen, and that is what puts the lights on the road.
-    roughness: 0.84,
-    envMapIntensity: 0.55,
-    metalness: 0,
-  })
+  const material = roadMaterial()
 
   // One set of buffers, several index ranges. Normals are straight up: the steps
   // between bands are millimetres and averaging across them only smudges the kerbs.
@@ -252,6 +235,8 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
   const normal = new THREE.BufferAttribute(normals, 3)
   const tint = new THREE.BufferAttribute(colours, 3)
   const uv = new THREE.BufferAttribute(uvs, 2)
+  const acrossRoad = new THREE.BufferAttribute(across, 4)
+  const alongLap = new THREE.BufferAttribute(lap, 3)
 
   const group = new THREE.Group()
   group.name = track.name
@@ -263,6 +248,8 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
     geometry.setAttribute('normal', normal)
     geometry.setAttribute('color', tint)
     geometry.setAttribute('uv', uv)
+    geometry.setAttribute('across', acrossRoad)
+    geometry.setAttribute('along', alongLap)
     geometry.setIndex(new THREE.BufferAttribute(indices.slice(from * BANDS * 6, to * BANDS * 6), 1))
     // Computed by hand: the automatic one measures every vertex in the shared
     // buffer and would give each chunk the bounds of the whole circuit.
@@ -280,9 +267,49 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
 }
 
 /**
+ * One red block and one white, as they are by Sunday: paint worn through where
+ * the tyres cross it, black streaks along it, and dirt in the ribs.
+ */
+function kerbPaint(): THREE.CanvasTexture | null {
+  const width = 512
+  const height = 128
+  const dice = random(0x4e2b)
+  const texture = paintTexture(width, height, (g) => {
+    g.fillStyle = '#8e1a14'
+    g.fillRect(0, 0, width / 2, height)
+    g.fillStyle = '#b4b3ad'
+    g.fillRect(width / 2, 0, width / 2, height)
+    // Ribs across the kerb, one every 12cm.
+    for (let x = 0; x < width; x += 20.5) {
+      g.fillStyle = 'rgba(0,0,0,0.2)'
+      g.fillRect(x, 0, 5, height)
+      g.fillStyle = 'rgba(255,255,255,0.09)'
+      g.fillRect(x + 5, 0, 4, height)
+    }
+    // Chips down to the concrete, then rubber, densest beside the road.
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = `rgba(96,92,86,${0.15 + dice() * 0.4})`
+      g.fillRect(dice() * width, dice() * height, 1 + dice() * 5, 1 + dice() * 3)
+    }
+    for (let i = 0; i < 70; i++) {
+      const y = height * (1 - dice() ** 1.6)
+      g.fillStyle = `rgba(18,17,17,${0.05 + dice() * 0.2})`
+      // Twice, a repeat apart, so a streak runs off one end and on at the other.
+      const x = dice() * width
+      const long = 60 + dice() * 260
+      const thick = 2 + dice() * 9
+      g.fillRect(x, y, long, thick)
+      g.fillRect(x - width, y, long, thick)
+    }
+  })
+  if (texture) texture.wrapS = THREE.RepeatWrapping
+  return texture
+}
+
+/**
  * The kerbs, laid on top of the run-off as their own strip.
  *
- * Striped by a two-texel texture rather than by vertex colour. The road has a row
+ * Striped by a texture rather than by vertex colour. The road has a row
  * of vertices every 2m and a kerb block is 1.5m, so coloured vertices blend into
  * a pink smear.
  */
@@ -314,7 +341,7 @@ export function buildKerbs(track: TrackData): THREE.Mesh {
             s.y + height,
             s.z - Math.sin(s.heading) * lateral,
           )
-          uvs.push(v, 0.5)
+          uvs.push(v, 1 - out / KERB_WIDTH)
         }
       }
       for (const step of [0, 1]) {
@@ -325,19 +352,15 @@ export function buildKerbs(track: TrackData): THREE.Mesh {
     }
   }
 
-  const red = new THREE.Color(COLOURS.kerbRed)
-  const white = new THREE.Color(COLOURS.kerbWhite)
-  const texels = [red, white].flatMap((c) => [c.r * 255, c.g * 255, c.b * 255, 255])
-  const map = new THREE.DataTexture(new Uint8Array(texels), 2, 1)
-  map.wrapS = THREE.RepeatWrapping
-  map.needsUpdate = true
-
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: 0.55 }))
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ map: kerbPaint(), roughness: 0.6, envMapIntensity: 0.5 }),
+  )
   mesh.name = 'kerbs'
   mesh.receiveShadow = true
   return mesh

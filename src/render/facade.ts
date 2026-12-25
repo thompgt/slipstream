@@ -1,0 +1,290 @@
+/**
+ * Buildings with rooms in them.
+ *
+ * Every building is a stretched box, and a box with lit squares painted on it looks
+ * like one from any distance. Here the wall is drawn per pixel, in metres: frames,
+ * spandrels and slabs, and behind each pane a room worked out by following the
+ * line of sight to its back wall. Driving past, the rooms shift behind the glass
+ * as real ones do, and not one extra triangle is drawn.
+ */
+
+import * as THREE from 'three'
+import { NOISE_GLSL } from './lampLight'
+
+/** What kind of wall a box wears. The numbers are read by the shader. */
+export const FACADE = {
+  /** Office tower: floor to ceiling glass, whole floors lit. */
+  glass: 0,
+  /** Flats: punched windows, blinds, a ledge at every floor. */
+  flats: 1,
+  /** Shops at street level with a lit sign over them, glass above. */
+  podium: 2,
+  /** Garages below, hospitality above. */
+  pit: 3,
+  /** Plant and lift housings on the roof. */
+  plant: 4,
+  /** Balconies across the whole front, as on the Sands. */
+  hotel: 5,
+} as const
+
+export type Facade = (typeof FACADE)[keyof typeof FACADE]
+
+export interface Block {
+  x: number
+  z: number
+  /** Height of the bottom of the box, m. Zero stands on the ground. */
+  base?: number
+  width: number
+  depth: number
+  height: number
+  heading: number
+  facade?: Facade
+}
+
+const VERTEX = /* glsl */ `
+  #include <begin_vertex>
+  {
+    vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    bool side = abs(normal.x) > 0.5;
+    vec3 acrossWall = side ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    mat4 place = modelMatrix * instanceMatrix;
+    vec3 seen = (place * vec4(position, 1.0)).xyz - cameraPosition;
+    vWall = vec4(
+      (dot(position, acrossWall) + 0.5) * dot(size, acrossWall),
+      position.y * size.y,
+      dot(size, acrossWall),
+      size.y);
+    vSight = vec3(
+      dot(seen, normalize((place * vec4(acrossWall, 0.0)).xyz)),
+      seen.y,
+      -dot(seen, normalize((place * vec4(normal, 0.0)).xyz)));
+    vStyle = vec3(style, abs(normal.y));
+    vBase = instanceMatrix[3].y;
+  }
+`
+
+const FRAGMENT = /* glsl */ `
+  #include <color_fragment>
+  vec3 roomLight = vec3(0.0);
+  float glassAmount = 0.0;
+  if (vStyle.z < 0.5) {
+    float seed = vStyle.x;
+    float kind = floor(vStyle.y + 0.5);
+    float up = vWall.y;
+    float street = up + vBase;
+
+    // Bay width, floor height, frame thickness either way, room depth.
+    vec2 bay = vec2(1.6, 3.9);
+    vec2 frame = vec2(0.05, 0.42);
+    float deep = 6.0;
+    float chance = 0.2 + 0.5 * step(0.55, hash21(vec2(floor(up / 3.9), seed * 91.0)));
+    float roomBays = 4.0;
+    if (kind == 1.0) { bay = vec2(3.1, 3.1); frame = vec2(0.75, 0.85); deep = 4.0; chance = 0.3; roomBays = 1.0; }
+    if (kind == 2.0) {
+      bay = street < 5.2 ? vec2(4.8, 5.2) : vec2(2.4, 4.0);
+      frame = street < 5.2 ? vec2(0.12, 0.7) : vec2(0.08, 0.6);
+      deep = 7.0; chance = street < 5.2 ? 0.82 : 0.4; roomBays = 2.0;
+      if (street >= 5.2) up -= 5.2;
+    }
+    if (kind == 3.0) {
+      bay = street < 5.0 ? vec2(6.0, 5.0) : vec2(3.0, 5.0);
+      frame = street < 5.0 ? vec2(0.35, 0.75) : vec2(0.06, 0.55);
+      deep = 9.0; chance = street < 5.0 ? 0.9 : 0.62; roomBays = street < 5.0 ? 1.0 : 3.0;
+    }
+    if (kind == 5.0) { bay = vec2(4.2, 3.3); frame = vec2(0.16, 0.75); deep = 5.0; chance = 0.36; roomBays = 1.0; }
+
+    vec2 at = vec2(vWall.x, up) / bay;
+    vec2 cell = floor(at);
+    vec2 f = at - cell;
+    vec2 px = fwidth(vec2(vWall.x, vWall.y)) / bay;
+    float coarse = max(px.x, px.y);
+
+    // The wall itself: slabs and panels, streaked by the weather.
+    float weather = noise21(vec2(vWall.x * 0.35, up * 0.05) + seed * 40.0);
+    diffuseColor.rgb *= 0.72 + 0.45 * weather;
+    float seam = 1.0 - smoothstep(0.0, 0.03 + px.y, min(f.y, 1.0 - f.y));
+    diffuseColor.rgb *= 1.0 - 0.4 * seam * step(coarse, 0.5);
+
+    if (kind != 4.0) {
+      vec2 edge = frame / bay * 0.5;
+      vec2 pane = smoothstep(edge - px * 0.5, edge + px * 0.5, f) * (1.0 - smoothstep(1.0 - edge - px * 0.5, 1.0 - edge + px * 0.5, f));
+      // Past a few pixels a window, use how much of the wall is glass.
+      vec2 share = 1.0 - edge * 2.0;
+      float glass = mix(pane.x * pane.y, share.x * share.y, smoothstep(0.35, 0.9, coarse));
+
+      // Far off, whole groups of windows share one light, or they would crawl.
+      float group = exp2(floor(max(log2(coarse * 2.5), 0.0)));
+      vec2 room = vec2(floor(cell.x / max(roomBays, group)), floor(cell.y / group));
+      float dice = hash21(room + seed * 173.0);
+      float lit = step(1.0 - chance, dice);
+      float mood = hash21(room * 1.7 + seed * 31.0);
+
+      // Follow the line of sight through the pane to whatever it hits first.
+      vec3 dir = normalize(vSight);
+      vec3 size = vec3(bay.x * roomBays, bay.y, deep);
+      vec2 in_ = vec2(mod(vWall.x, size.x), f.y * bay.y);
+      vec2 wall = vec2(dir.x > 0.0 ? size.x - in_.x : in_.x, dir.y > 0.0 ? size.y - in_.y : in_.y)
+        / max(abs(dir.xy), 1e-3);
+      float back = size.z / max(dir.z, 1e-3);
+      float reach = min(min(wall.x, wall.y), back);
+      vec3 hit = vec3(in_, 0.0) + dir * reach;
+      float shade = 0.55 + 0.3 * hit.y / size.y;
+      if (reach == wall.y) {
+        // Ceiling with its light panels, or floor.
+        vec2 tile = abs(fract(hit.xz / vec2(2.4, 2.0)) - 0.5);
+        shade = dir.y > 0.0 ? 0.62 + 2.0 * step(tile.x, 0.3) * step(tile.y, 0.12) : 0.24;
+      } else if (reach == back) {
+        // Something stands against the back wall.
+        float tall = 0.5 + 1.5 * hash21(vec2(floor(hit.x / 0.9), dice * 71.0));
+        shade *= hit.y < tall ? 0.45 : 1.0;
+      }
+      shade *= 1.0 - 0.45 * min(hit.z / size.z, 1.0);
+      shade = mix(shade, 0.6, smoothstep(0.12, 0.45, coarse));
+
+      vec3 lamp = mood < 0.55 ? vec3(1.0, 0.72, 0.42) : (mood < 0.85 ? vec3(1.0, 0.9, 0.76) : vec3(0.78, 0.9, 1.0));
+      float power = 0.35 + 0.75 * fract(dice * 57.0);
+      if (kind == 1.0 || kind == 5.0) {
+        // Blinds, drawn to a different height in every window.
+        float drawn = fract(mood * 13.0);
+        shade = mix(shade, 0.42, step(1.0 - drawn, f.y) * step(0.35, fract(mood * 29.0)));
+      }
+      if (kind == 3.0) { lamp = vec3(1.0, 0.96, 0.9); power = 0.55 + 0.4 * mood; }
+      if (kind == 2.0 && street < 5.2) power = 0.5 + 0.4 * mood;
+      roomLight = lamp * lit * power * shade * glass * 0.42;
+      glassAmount = glass;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.016, 0.02), glass * 0.94);
+
+      // A sign along the shopfront.
+      if (kind == 2.0) {
+        float band = smoothstep(4.55, 4.6, street) * (1.0 - smoothstep(5.05, 5.1, street));
+        float unit = floor(vWall.x / 9.6);
+        float hue = hash21(vec2(unit, seed * 11.0));
+        vec3 sign_ = hue < 0.3 ? vec3(0.9, 0.12, 0.1) : hue < 0.55 ? vec3(0.95, 0.9, 0.8) : hue < 0.8 ? vec3(0.1, 0.5, 0.9) : vec3(0.95, 0.6, 0.1);
+        float ends = step(0.12, fract(vWall.x / 9.6)) * step(fract(vWall.x / 9.6), 0.88);
+        roomLight += sign_ * band * ends * step(0.3, fract(hue * 17.0)) * 0.8;
+      }
+      // Some towers wear a line of light round the top.
+      if (kind == 0.0 && seed > 0.62) {
+        float crown = smoothstep(vWall.w - 1.3, vWall.w - 1.1, vWall.y);
+        roomLight += mix(vec3(0.35, 0.6, 1.0), vec3(1.0, 0.75, 0.45), step(0.8, seed)) * crown * 1.1;
+      }
+    }
+    // The circuit's own light, spilling up the front of whatever stands beside it.
+    roomLight += diffuseColor.rgb * vec3(1.0, 0.94, 0.85) * 0.75 * exp(-max(street, 0.0) / 13.0);
+  } else {
+    diffuseColor.rgb *= 0.35;
+  }
+`
+
+export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0 })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        attribute vec2 style;
+        varying vec4 vWall;
+        varying vec3 vSight;
+        varying vec3 vStyle;
+        varying float vBase;
+        `,
+      )
+      .replace('#include <begin_vertex>', VERTEX)
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        varying vec4 vWall;
+        varying vec3 vSight;
+        varying vec3 vStyle;
+        varying float vBase;
+        ${NOISE_GLSL}
+        `,
+      )
+      .replace('#include <color_fragment>', FRAGMENT)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        'float roughnessFactor = mix(roughness, 0.12, glassAmount);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n totalEmissiveRadiance += roomLight;',
+      )
+  }
+
+  const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
+  // Without its underside, which is the fourth of the six faces.
+  const faces = Array.from(geometry.getIndex()!.array)
+  faces.splice(18, 6)
+  geometry.clearGroups()
+  geometry.setIndex(faces)
+  const mesh = new THREE.InstancedMesh(geometry, material, blocks.length)
+  const styles = new Float32Array(blocks.length * 2)
+  const up = new THREE.Vector3(0, 1, 0)
+  const colour = new THREE.Color()
+  /** Painted concrete, stone, brick and cladding. Nothing brighter than it is. */
+  const walls = [0x8d857a, 0xa39c90, 0x6f7276, 0x857468, 0x9aa0a3, 0x77706a, 0x5c6269]
+  blocks.forEach((block, i) => {
+    // From where it stands, so a building keeps its look if others come and go.
+    const seed = Math.abs(Math.sin(block.x * 12.9 + block.z * 78.2) * 43758.5) % 1
+    styles.set([seed, block.facade ?? FACADE.glass], i * 2)
+    mesh.setColorAt(i, colour.setHex(walls[Math.floor(seed * walls.length)]!))
+    mesh.setMatrixAt(
+      i,
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(block.x, block.base ?? 0, block.z),
+        new THREE.Quaternion().setFromAxisAngle(up, block.heading),
+        new THREE.Vector3(block.width, block.height, block.depth),
+      ),
+    )
+  })
+  geometry.setAttribute('style', new THREE.InstancedBufferAttribute(styles, 2))
+  mesh.name = 'buildings'
+  mesh.frustumCulled = false
+  return mesh
+}
+
+/**
+ * One footprint into the boxes that stand on it: a podium along the street, a tower
+ * set back on top, sometimes a second setback, and plant on the roof. A city of
+ * single extruded boxes is a city of toy bricks.
+ */
+export function massing(block: Block): Block[] {
+  if (block.facade === FACADE.pit || block.facade === FACADE.hotel) return [block]
+  const dice = Math.abs(Math.sin(block.x * 3.7 + block.z * 9.1) * 9713.3) % 1
+  const inset = (
+    from: Block,
+    scale: number,
+    base: number,
+    height: number,
+    facade: Facade,
+  ): Block => ({
+    ...from,
+    base,
+    height,
+    width: from.width * scale,
+    depth: from.depth * scale,
+    facade,
+  })
+  const parts: Block[] = []
+  const kind: Facade = block.height > 60 || dice > 0.6 ? FACADE.glass : FACADE.flats
+  const foot = Math.min(block.height * 0.5, 9.2 + Math.floor(dice * 3) * 4)
+  parts.push(inset(block, 1, 0, foot, FACADE.podium))
+  const rest = block.height - foot
+  let crown = 0.86
+  if (rest > 45 && dice > 0.35) {
+    const lower = rest * (0.5 + dice * 0.25)
+    parts.push(inset(block, 0.88, foot, lower, kind))
+    crown = 0.7
+    parts.push(inset(block, crown, foot + lower, rest - lower, kind))
+  } else {
+    parts.push(inset(block, crown, foot, rest, kind))
+  }
+  parts.push(inset(block, crown * 0.45, block.height, 3 + dice * 3, FACADE.plant))
+  // A parapet, so the roof has an edge and not just an end.
+  parts.push(inset(block, crown + 0.015, block.height, 1.1, FACADE.plant))
+  return parts
+}

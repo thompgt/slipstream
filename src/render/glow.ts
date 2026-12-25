@@ -25,11 +25,17 @@ export function createGlow(
 ): Glow {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2())
   const target = new THREE.WebGLRenderTarget(size.x, size.y, {
-    type: THREE.HalfFloatType,
+    // Eleven bits a channel and no alpha: brighter than white still fits, in half
+    // the memory of half floats. On integrated graphics that is most of the frame.
+    type: THREE.UnsignedInt101111Type,
+    format: THREE.RGBFormat,
     samples: 4,
   })
   const composer = new EffectComposer(renderer, target)
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.55, 1.2)
+  // The composer hands every pass the full size. A blur has no use for it.
+  const fullSize = bloom.setSize.bind(bloom)
+  bloom.setSize = (width, height) => fullSize(width / 2, height / 2)
   composer.addPass(new RenderPass(scene, camera))
   composer.addPass(bloom)
   composer.addPass(new OutputPass())

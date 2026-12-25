@@ -123,6 +123,48 @@ export function surfaceGrain(): THREE.DataTexture {
   return texture
 }
 
+let reliefCached: THREE.DataTexture | null = null
+
+/**
+ * The stones in the asphalt, as a normal map.
+ *
+ * Laid out on the same tile as the grain. Flat normals are why a road under lamps
+ * looks like card: it is the thousands of tiny facets, each catching a different
+ * lamp, that make it stone.
+ */
+export function asphaltRelief(): THREE.DataTexture {
+  if (reliefCached) return reliefCached
+  const size = SIZE * 2
+  const height = new Float32Array(size * size)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      height[y * size + x] =
+        valueNoise(x / 2, y / 2, size / 2) + 0.7 * valueNoise(x / 5.12, y / 5.12, size / 5.12)
+    }
+  }
+  const data = new Uint8Array(size * size * 4)
+  const at = (x: number, y: number): number => height[(y % size) * size + (x % size)]!
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = at(x + size - 1, y) - at(x + 1, y)
+      const dy = at(x, y + size - 1) - at(x, y + 1)
+      const length = Math.hypot(dx, dy, 1)
+      const texel = [dx / length, dy / length, 1 / length].map((n) => Math.round(n * 127.5 + 127.5))
+      data.set([...texel, 255], (y * size + x) * 4)
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size)
+  texture.wrapS = THREE.RepeatWrapping
+  texture.wrapT = THREE.RepeatWrapping
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.name = 'asphalt-relief'
+  texture.needsUpdate = true
+  reliefCached = texture
+  return texture
+}
+
 /** Metres of terrain one tile covers. Coarser than the road, and off-round. */
 const GROUND_TILE_METRES = 11.7
 
@@ -166,7 +208,7 @@ export function sharpenGrain(renderer: THREE.WebGLRenderer): void {
   // fragment and the road fills most of the frame; 16x on Safari's driver is
   // measurable and the difference from 8x on a 256px map is not.
   const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
-  for (const texture of [cached, groundCached]) {
+  for (const texture of [cached, groundCached, reliefCached]) {
     if (!texture) continue
     texture.anisotropy = anisotropy
     texture.needsUpdate = true
@@ -177,6 +219,8 @@ export function sharpenGrain(renderer: THREE.WebGLRenderer): void {
 export function disposeGrain(): void {
   cached?.dispose()
   groundCached?.dispose()
+  reliefCached?.dispose()
+  reliefCached = null
   cached = null
   groundCached = null
 }

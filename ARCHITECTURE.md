@@ -298,7 +298,10 @@ slipstream/
     │   ├── carMotion.ts        # ← steer/spin/lean tuning. Render-side, not the car.
     │   ├── trackside.ts        # barriers, boards, tyre stacks, trees, grandstand
     │   ├── trackMesh.ts        # ← the road, from the same samples physics reads
-    │   ├── surfaceTexture.ts   # procedural grain, shared by the road and terrain
+    │   ├── roadSurface.ts      # rubber, skids, joints and lamplight, drawn on the road per pixel
+    │   ├── lampLight.ts        # where the lamps are and what they light, as arithmetic in the shader
+    │   ├── facade.ts           # buildings: podiums and setbacks, with rooms behind the glass
+    │   ├── surfaceTexture.ts   # procedural grain and stone relief, shared by the road and terrain
     │   ├── budget.test.ts      # ← draw calls and triangles, against a six-car grid
     │   ├── cameras.test.ts     # ← where each rig sits, and which way is up
     │   └── surfaceTexture.test.ts  # ← that the grain tiles, and is not secretly flat

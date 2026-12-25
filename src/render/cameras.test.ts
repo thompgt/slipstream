@@ -158,10 +158,7 @@ describe('leaning with the body', () => {
     // something worth watching.
     const rig = rigFor('cockpit')
     const eye = posed('cockpit', pose({ pitch: 0.25 })).eye
-    const expected = new THREE.Vector3(...rig.eye).applyAxisAngle(
-      new THREE.Vector3(1, 0, 0),
-      0.25,
-    )
+    const expected = new THREE.Vector3(...rig.eye).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.25)
     expect(eye.distanceTo(expected)).toBeCloseTo(0)
   })
 })

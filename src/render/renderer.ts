@@ -54,7 +54,20 @@ export interface Renderer {
   cycleView: () => View
   /** Which camera is live, for the overlay. */
   view: () => CameraRig
+  /** The scene itself, for looking at from the console in development. */
+  inspect: Inspection
   dispose: () => void
+}
+
+export interface Inspection {
+  scene: THREE.Scene
+  camera: THREE.Camera
+  gl: THREE.WebGLRenderer
+  /**
+   * Hold the camera at a point beside the car instead of following it: eye, then
+   * what it looks at, in the car's axes. Null gives the game its camera back.
+   */
+  photo: { eye: [number, number, number]; look: [number, number, number]; fov: number } | null
 }
 
 export interface RendererOptions {
@@ -263,7 +276,10 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     glow.resize()
   }
 
+  const inspect: Inspection = { scene, camera, gl: renderer, photo: null }
+
   return {
+    inspect,
     draw(world, alpha) {
       const player = world.cars[0]
       if (player) {
@@ -389,6 +405,16 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
           camera.fov = fov
           camera.updateProjectionMatrix()
         }
+      }
+
+      visor.mesh.visible = view === 'helmet' && !inspect.photo
+      if (inspect.photo) {
+        const { eye, look, fov } = inspect.photo
+        car.localToWorld(camera.position.set(...eye))
+        camera.up.set(0, 1, 0)
+        camera.lookAt(car.localToWorld(lookTarget.set(...look)))
+        camera.fov = fov
+        camera.updateProjectionMatrix()
       }
 
       // The dome rides the camera, so it is always the same distance away and

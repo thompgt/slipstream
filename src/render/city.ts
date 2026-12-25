@@ -4,10 +4,10 @@
  * Landmarks stand at their real coordinates and roughly their real sizes, so the
  * view across the bay from the Esplanade or down from the Flyer is the right one.
  * They are shapes, not models. The ordinary buildings between them are invented:
- * boxes with lit windows, lining the streets the circuit runs down and thinning
+ * podiums, towers and setbacks, lining the streets the circuit runs down and thinning
  * out into a skyline.
  *
- * All buildings are one instanced mesh; all landmarks are one merged mesh with
+ * All buildings are one instanced mesh, drawn by `facade.ts`; all landmarks are one merged mesh with
  * their lighting baked into vertex colours.
  */
 
@@ -17,7 +17,9 @@ import { marinaBayPlace } from '../track/circuits/marinaBay'
 import type { LonLat } from '../track/survey'
 import type { TrackData } from '../track/spline'
 import { paintTexture } from './canvas'
-import { clearanceOf, disposeAll, offsetPoint, random } from './trackside'
+import { buildBlocks, FACADE, massing, type Block } from './facade'
+import { random } from './random'
+import { clearanceOf, disposeAll, offsetPoint } from './trackside'
 
 /** The shoreline of the bay, traced coarsely. */
 const BAY: readonly LonLat[] = [
@@ -61,110 +63,11 @@ export const LANDMARKS = {
   padang: [103.8527, 1.2901],
 } as const
 
-interface Block {
-  x: number
-  z: number
-  width: number
-  depth: number
-  height: number
-  heading: number
-}
-
 export interface City {
   objects: THREE.Object3D[]
   /** True where nothing should be planted: water, buildings and grandstands. */
   isTaken: (x: number, z: number) => boolean
   dispose: () => void
-}
-
-/** Lit office windows, 32 by 32, as data so it exists in Node as well. */
-function windowTexture(): THREE.DataTexture {
-  const windows = 32
-  const pixels = 4
-  const size = windows * pixels
-  const data = new Uint8Array(size * size * 4)
-  const dice = random(0x51a9)
-  for (let row = 0; row < windows; row++) {
-    // Whole floors are often lit or dark together.
-    const floor = dice()
-    for (let column = 0; column < windows; column++) {
-      const lit = dice() < 0.16 + floor * 0.38
-      const strength = lit ? 0.35 + dice() * 0.65 : 0.035
-      const warm = dice() < 0.65
-      const colour = warm ? [255, 206, 140] : [196, 220, 255]
-      for (let y = 0; y < pixels; y++) {
-        for (let x = 0; x < pixels; x++) {
-          const glass = x > 0 && y > 0 ? strength : 0.02
-          const at = ((row * pixels + y) * size + column * pixels + x) * 4
-          for (let c = 0; c < 3; c++) data[at + c] = Math.round(colour[c]! * glass)
-          data[at + 3] = 255
-        }
-      }
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size)
-  texture.wrapS = THREE.RepeatWrapping
-  texture.wrapT = THREE.RepeatWrapping
-  texture.generateMipmaps = true
-  texture.minFilter = THREE.LinearMipmapLinearFilter
-  texture.magFilter = THREE.LinearFilter
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = 4
-  texture.needsUpdate = true
-  return texture
-}
-
-/** Metres across which the window texture repeats: 32 bays of 2.4m. */
-const WINDOW_TILE = 77
-
-function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
-  const material = new THREE.MeshStandardMaterial({
-    color: 0x2a2d33,
-    roughness: 0.6,
-    metalness: 0.1,
-    emissive: 0xffffff,
-    emissiveIntensity: 0.85,
-    emissiveMap: windowTexture(),
-  })
-  // One unit box is stretched into every building, which would stretch the
-  // windows too. Scaling the coordinates by the instance undoes it. Roofs get a
-  // single dark texel.
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <uv_vertex>',
-      /* glsl */ `
-      #include <uv_vertex>
-      #ifdef USE_INSTANCING
-        vec3 blockSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-        float across = abs(normal.x) > 0.5 ? blockSize.z : blockSize.x;
-        float shift = floor(fract(instanceMatrix[3].x * 0.137) * 32.0) / 32.0;
-        vEmissiveMapUv = abs(normal.y) > 0.5
-          ? vec2(0.0)
-          : vec2(uv.x * across, uv.y * blockSize.y) / ${WINDOW_TILE.toFixed(1)} + shift;
-      #endif
-      `,
-    )
-  }
-
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-    material,
-    blocks.length,
-  )
-  const up = new THREE.Vector3(0, 1, 0)
-  blocks.forEach((block, i) => {
-    mesh.setMatrixAt(
-      i,
-      new THREE.Matrix4().compose(
-        new THREE.Vector3(block.x, 0, block.z),
-        new THREE.Quaternion().setFromAxisAngle(up, block.heading),
-        new THREE.Vector3(block.width, block.height, block.depth),
-      ),
-    )
-  })
-  mesh.name = 'buildings'
-  mesh.frustumCulled = false
-  return mesh
 }
 
 /** Bake a colour, and a little shape, into a part that will be merged unlit. */
@@ -204,7 +107,14 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
   const north = towers[2]!
   const along = Math.atan2(north.x - south.x, north.z - south.z)
   for (const tower of towers) {
-    blocks.push({ ...tower, width: 26, depth: 62, height: 192, heading: along })
+    blocks.push({
+      ...tower,
+      width: 26,
+      depth: 62,
+      height: 192,
+      heading: along,
+      facade: FACADE.hotel,
+    })
   }
   const deck = new THREE.CylinderGeometry(1, 0.72, 9, 32)
     .scale(20, 1, 172)
@@ -337,30 +247,71 @@ function buildStands(
     .rotateY(-Math.PI / 2)
     .rotateZ(Math.atan2(rise, depth))
     .translate(depth / 2, 1.8 + rise / 2, 0)
-  const crowd = paintTexture(256, 256, (g) => {
+  const crowd = paintTexture(1024, 1024, (g) => {
     const dice = random(0xc0de)
-    g.fillStyle = '#17181c'
-    g.fillRect(0, 0, 256, 256)
-    for (let y = 0; y < 256; y += 12) {
-      for (let x = 0; x < 256; x += 7) {
-        if (dice() < 0.12) continue
+    const [seat, row] = [1024 / 24, 1024 / 16]
+    for (let y = 0; y < 16; y++) {
+      const top = y * row
+      // The step in shadow, then the edge of the one below catching the light.
+      g.fillStyle = '#0c0d0f'
+      g.fillRect(0, top, 1024, row)
+      g.fillStyle = '#4a4b4d'
+      g.fillRect(0, top + row - 6, 1024, 6)
+      for (let i = 0; i < 24; i++) {
+        const x = (i + 0.5) * seat + (dice() - 0.5) * 7
+        const light = 0.35 + dice() * 0.55
+        const tint = (r: number, b: number, c: number): string =>
+          `rgb(${r * light},${b * light},${c * light})`
+        g.fillStyle = tint(60, 66, 78)
+        g.fillRect(i * seat + 5, top + 26, seat - 10, 32)
+        if (dice() < 0.09) continue
+        const sit = (dice() - 0.5) * 8
         // A Ferrari crowd, mostly.
-        const red = dice() < 0.4
-        const level = 0.4 + dice() * 0.6
-        g.fillStyle = red
-          ? `rgb(${190 * level},${24 * level},${30 * level})`
-          : `rgb(${170 * level},${165 * level},${175 * level})`
-        g.fillRect(x, y + 4, 5, 7)
-        g.fillStyle = `rgb(${176 * level},${130 * level},${104 * level})`
-        g.fillRect(x + 1, y, 3, 4)
+        const shirt = dice()
+        g.fillStyle =
+          shirt < 0.4
+            ? tint(168, 18, 22)
+            : shirt < 0.62
+              ? tint(190, 186, 178)
+              : shirt < 0.82
+                ? tint(38, 42, 52)
+                : tint(70, 92, 130)
+        g.beginPath()
+        g.ellipse(x, top + 48 + sit, 15, 20, 0, Math.PI, 0)
+        g.lineTo(x + 14, top + row - 6)
+        g.lineTo(x - 14, top + row - 6)
+        g.fill()
+        const skin = 0.55 + dice() * 0.5
+        g.fillStyle = tint(178 * skin, 128 * skin, 98 * skin)
+        g.beginPath()
+        g.ellipse(x, top + 20 + sit, 7, 9, 0, 0, Math.PI * 2)
+        g.fill()
+        // Hair or a cap.
+        g.fillStyle = dice() < 0.3 ? tint(170, 16, 20) : tint(30, 24, 20)
+        g.beginPath()
+        g.ellipse(x, top + 17 + sit, 7.5, 7, 0, Math.PI, 0)
+        g.fill()
+        if (dice() < 0.03) {
+          g.fillStyle = '#dfe9ff'
+          g.fillRect(x + 8, top + 26 + sit, 7, 5)
+        }
       }
     }
   })
-  const seating = new THREE.InstancedMesh(
-    seats,
-    new THREE.MeshStandardMaterial({ map: crowd, roughness: 1, side: THREE.DoubleSide }),
-    matrices.length,
-  )
+  if (crowd) crowd.wrapS = THREE.RepeatWrapping
+  const people = new THREE.MeshStandardMaterial({
+    map: crowd,
+    roughness: 1,
+    side: THREE.DoubleSide,
+  })
+  // Each length starts at a different seat, or the same faces sit every 12m.
+  people.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <uv_vertex>',
+      '#include <uv_vertex>\n vMapUv.x += floor(fract(float(gl_InstanceID) * 0.618) * 24.0) / 24.0;',
+    )
+  }
+  const seating = new THREE.InstancedMesh(seats, people, matrices.length)
   const frame = new THREE.InstancedMesh(
     mergeGeometries([
       new THREE.BoxGeometry(0.3, 1.8, lengthOfOne).translate(0, 0.9, 0),
@@ -486,7 +437,15 @@ export function buildCity(track: TrackData): City {
     const sample = track.samples[index % track.samples.length]!
     const [x, z] = offsetPoint(sample, -(sample.width + sample.wallLeft + 24))
     if (clearance(x, z) < 12) continue
-    blocks.push({ x, z, width: 18, depth: 28, height: 15, heading: sample.heading })
+    blocks.push({
+      x,
+      z,
+      width: 18,
+      depth: 28,
+      height: 15,
+      heading: sample.heading,
+      facade: FACADE.pit,
+    })
   }
 
   // Street frontage first, so the canyon is built before the filler behind it.
@@ -551,7 +510,7 @@ export function buildCity(track: TrackData): City {
     blocks.some((b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.width, b.depth) / 2 + 3)
 
   const objects = [
-    buildBlocks(blocks),
+    buildBlocks(blocks.flatMap(massing)),
     landmarks,
     water,
     ...stands,
