@@ -171,6 +171,7 @@ window.addEventListener('resize', renderer.resize)
 const restart = (): void => {
   resetCar(player)
   race.restart(player, world)
+  renderer.start(world)
 }
 
 /**

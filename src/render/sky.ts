@@ -1,7 +1,7 @@
 /**
  * The night, and the light that comes off it.
  *
- * Marina Bay is lit by some 1,600 lamps on trusses, at several times the level of
+ * Marina Bay is lit by some 1,600 floodlights on a truss, at several times the level of
  * an ordinary stadium, and everything beyond the fence is nearly black by
  * comparison. That contrast is the look of the race. It is approximated here by
  * one white key light standing in for the lamps overhead (it casts the only
@@ -20,8 +20,11 @@ export const FLOOD = {
   elevation: 64,
   azimuth: 118,
   intensity: 4,
-  /** About 5000K, as broadcast lamps are. */
-  colour: 0xfff6ea,
+  /**
+   * 5700K, which is what the circuit's lamps are and what the cameras are balanced
+   * for. So white is white here, and it is the city beyond that looks orange.
+   */
+  colour: 0xfffdfa,
   /** Bounce from asphalt and concrete. Never zero, or shadows go black. */
   fill: 0.9,
   /** Strength of the lamp reflections. */
@@ -29,10 +32,10 @@ export const FLOOD = {
 } as const
 
 export const SKY = {
-  zenith: 0x05070f,
-  horizon: 0x2b2430,
+  zenith: 0x050914,
+  horizon: 0x222a3a,
   /** City light on the haze, just above the skyline. */
-  glow: 0x6a4327,
+  glow: 0x70492a,
 } as const
 
 /** Unit vector from the scene toward the key light. */
@@ -110,7 +113,7 @@ export function buildReflections(renderer: THREE.WebGLRenderer): THREE.WebGLRend
   add([60, 30, 60], [0, 10, 0], 0x0a0c14, 1)
   add([60, 0.2, 60], [0, -1.5, 0], 0x3a3c40, 0.7)
   for (const side of [-1, 1]) {
-    for (let i = -4; i <= 4; i++) add([1.6, 0.25, 0.8], [side * 6, 8.5, i * 6], 0xfff4e4, 26)
+    for (let i = -7; i <= 7; i++) add([1, 0.2, 0.7], [side * 6, 8.5, i * 4], 0xf6faff, 30)
     // The lit wall and boards either side of the road.
     add([0.2, 1.4, 56], [side * 9, -0.6, 0], 0xb9bcc2, 0.8)
     // A smear of city behind them.

@@ -298,7 +298,7 @@ slipstream/
     │   ├── sky.ts              # gradient dome + the sun's elevation and colour
     │   ├── carMesh.ts          # ← lofted 2026-regulation car, merged by material
     │   ├── carMotion.ts        # ← steer/spin/lean tuning. Render-side, not the car.
-    │   ├── trackside.ts        # barriers, boards, tyre stacks, trees, grandstand
+    │   ├── trackside.ts        # walls, fences, footpaths, lawns, braking boards
     │   ├── carShade.ts         # crevices, carbon weave and the lamps sliding over the paint
     │   ├── tyres.ts            # the carcass and its lettering, still and turning
     │   ├── trackMesh.ts        # ← the road, from the same samples physics reads
@@ -306,13 +306,23 @@ slipstream/
     │   ├── lampLight.ts        # where the lamps are and what they light, as arithmetic in the shader
     │   ├── paint.ts            # painted run-off and the pit lane's surface and lines
     │   ├── pits.ts             # pit building, gantries, pit-wall stands, the expressway
-    │   ├── city.ts             # skyline, water, grandstands and their crowds
+    │   ├── garages.ts          # the garages as rooms: cars, crews, tyres
+    │   ├── startLights.ts      # the five hooded columns, and the sequence they run
+    │   ├── stands.ts           # grandstands; solid people near the camera, a picture of the same ones beyond
+    │   ├── people.ts           # low-polygon figures, sitting and standing
+    │   ├── furniture.ts        # soft barriers, light panels, marshals
+    │   ├── crossings.ts        # Raffles Boulevard: real buildings, and the two over the road
+    │   ├── lamps.ts            # the floodlight truss
+    │   ├── trees.ts            # rain trees
+    │   ├── floodlit.ts         # light from the lamps on things beside the road, per vertex
+    │   ├── pieces.ts           # instanced scenery cut up so that what is behind or too far is not drawn
+    │   ├── city.ts             # skyline, water, landmarks, and what else stands around the lap
     │   ├── glow.ts             # ← one antialiased target, then bloom, sharpening and tone map
     │   ├── gpuClock.ts         # how long the card took, where the browser will say
     │   ├── pacing.ts           # ← drops resolution only when the card is what is late
     │   ├── facade.ts           # buildings: podiums and setbacks, with rooms behind the glass
     │   ├── surfaceTexture.ts   # procedural grain and stone relief, shared by the road and terrain
-    │   ├── budget.test.ts      # ← draw calls and triangles, against a six-car grid
+    │   ├── budget.test.ts      # ← draw calls and triangles in the worst view of the lap, with six cars
     │   ├── cameras.test.ts     # ← where each rig sits, and which way is up
     │   └── surfaceTexture.test.ts  # ← that the grain tiles, and is not secretly flat
     └── ui/

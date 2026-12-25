@@ -12,7 +12,9 @@
  * affordable, until the frame is gone and no single commit is to blame.
  *
  * Instanced meshes count as one draw call and all their instances' triangles,
- * which is how the GPU sees them.
+ * which is how the GPU sees them. Scenery outside the view is not drawn, so it is
+ * counted the way the renderer counts it: from a camera behind the car, every forty
+ * metres round the lap, and the worst of those views has to fit.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -21,6 +23,7 @@ import { marinaBay } from '../track/circuits/marinaBay'
 import { buildCarMesh } from './carMesh'
 import { buildCity } from './city'
 import { buildPaint } from './paint'
+import { inRange } from './pieces'
 import { buildGridPaint, buildKerbs, buildTrackMesh } from './trackMesh'
 import { buildTrackside } from './trackside'
 
@@ -41,12 +44,32 @@ interface Cost {
   triangles: number
 }
 
-function measure(objects: THREE.Object3D[]): Cost {
+interface View {
+  frustum: THREE.Frustum
+  x: number
+  z: number
+}
+
+const reach = new THREE.Sphere()
+
+/** @param view Leave out whatever the renderer would, seen from here. */
+function measure(objects: THREE.Object3D[], view?: View): Cost {
   let calls = 0
   let triangles = 0
   for (const object of objects) {
     object.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
+      if (view && !inRange(node, view.x, view.z)) return
+      if (view && node.frustumCulled) {
+        if (node instanceof THREE.InstancedMesh) {
+          if (!node.boundingSphere) node.computeBoundingSphere()
+          reach.copy(node.boundingSphere!)
+        } else {
+          if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere()
+          reach.copy(node.geometry.boundingSphere!)
+        }
+        if (!view.frustum.intersectsSphere(reach)) return
+      }
       calls++
       const geometry = node.geometry
       const vertices = geometry.index
@@ -61,23 +84,44 @@ function measure(objects: THREE.Object3D[]): Cost {
 
 describe('scene budget at Marina Bay', () => {
   const track = marinaBay()
-  const road = measure([
+  const city = buildCity(track)
+  const scenery = [
     buildTrackMesh(track),
     buildPaint(track),
     buildKerbs(track),
     buildGridPaint(track),
-  ])
-  const trackside = measure([...buildTrackside(track).objects, ...buildCity(track).objects])
+    ...buildTrackside(track, (x, z) => !city.isTaken(x, z)).objects,
+    ...city.objects,
+  ]
   const car = measure([buildCarMesh().group])
 
+  const camera = new THREE.PerspectiveCamera(80, 16 / 9, 0.1, 4500)
+  const views = track.samples
+    .filter((_, i) => i % 20 === 0)
+    .map((s) => {
+      camera.position.set(s.x - Math.sin(s.heading) * 6, 2.5, s.z - Math.cos(s.heading) * 6)
+      camera.lookAt(s.x + Math.sin(s.heading) * 20, 1.5, s.z + Math.cos(s.heading) * 20)
+      camera.updateMatrixWorld()
+      const seen = new THREE.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      )
+      const { x, z } = camera.position
+      city.update(x, z, 0)
+      return measure(scenery, {
+        frustum: new THREE.Frustum().setFromProjectionMatrix(seen),
+        x,
+        z,
+      })
+    })
+  const worst = (of: keyof Cost): number => Math.max(...views.map((view) => view[of]))
+
   it('draws a full grid inside the draw-call budget', () => {
-    const total = road.calls + trackside.calls + car.calls * GRID_SIZE
-    expect(total).toBeLessThanOrEqual(MAX_DRAW_CALLS)
+    expect(worst('calls') + car.calls * GRID_SIZE).toBeLessThanOrEqual(MAX_DRAW_CALLS)
   })
 
   it('draws a full grid inside the triangle budget', () => {
-    const total = road.triangles + trackside.triangles + car.triangles * GRID_SIZE
-    expect(total).toBeLessThanOrEqual(MAX_TRIANGLES)
+    expect(worst('triangles') + car.triangles * GRID_SIZE).toBeLessThanOrEqual(MAX_TRIANGLES)
   })
 
   it('keeps one car cheap enough to multiply', () => {

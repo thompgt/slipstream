@@ -17,8 +17,10 @@ import { barrierLateral, outerLateral } from '../track/layout'
 import type { LonLat } from '../track/survey'
 import type { TrackData, TrackSample } from '../track/spline'
 import { paintTexture } from './canvas'
+import { buildGarages } from './garages'
 import { sampleAt } from './paint'
 import { random } from './random'
+import { buildStartLights, type StartLights } from './startLights'
 
 /** Metres one repeat of the garage and hospitality textures covers: four garages. */
 const TILE = 24
@@ -78,7 +80,7 @@ function sweep(
 const span = (a: readonly [number, number], b: readonly [number, number]): number =>
   Math.hypot(a[0] - b[0], a[1] - b[1])
 
-/** Four garages with their doors up. Invented teams: no real one's colours or name. */
+/** The back walls of four garages. Invented teams: no real one's colours or name. */
 const garageTexture = (): THREE.CanvasTexture | null => {
   const texture = paintTexture(2048, 410, (g) => {
     const dice = random(0x9a2a)
@@ -111,35 +113,8 @@ const garageTexture = (): THREE.CanvasTexture | null => {
         g.fillStyle = '#a9d4ff'
         g.fillRect(x + (0.68 + k * 0.7) * m, 400 - 0.4 * m - tall, 0.44 * m, 0.27 * m)
       }
-      // Floor, and the crew standing on it.
-      g.fillStyle = '#6d7073'
-      g.fillRect(x, 410 - 0.45 * m, 6 * m, 0.45 * m)
-      for (let k = 0; k < 5; k++) {
-        const cx = x + (0.9 + dice() * 4.2) * m
-        const foot = 410 - (0.05 + dice() * 0.25) * m
-        g.fillStyle = dice() < 0.6 ? team : '#22252b'
-        g.fillRect(cx - 0.2 * m, foot - 1.45 * m, 0.4 * m, 0.8 * m)
-        g.fillStyle = '#1b1d22'
-        g.fillRect(cx - 0.17 * m, foot - 0.7 * m, 0.34 * m, 0.7 * m)
-        g.fillStyle = '#c89a78'
-        g.beginPath()
-        g.arc(cx, foot - 1.6 * m, 0.13 * m, 0, 7)
-        g.fill()
-      }
-      // Strip lights.
-      g.fillStyle = '#ffffff'
-      for (const k of [1, 2.55, 4.1]) g.fillRect(x + k * m, top + 0.2 * m, 0.95 * m, 0.12 * m)
-      // The frame round the opening, and the header with the rolled-up door in it.
-      g.fillStyle = '#8f9493'
-      g.fillRect(x, 0, 6 * m, top)
-      g.fillStyle = '#25292d'
-      g.fillRect(x, top - 0.12 * m, 6 * m, 0.12 * m)
-      g.fillStyle = '#b4b8b6'
-      g.fillRect(x - 0.35 * m, 0, 0.7 * m, 410)
-      g.fillRect(x + 5.65 * m, 0, 0.35 * m, 410)
-      g.fillStyle = '#4c5153'
-      g.fillRect(x + 0.35 * m, 0, 0.05 * m, 410)
-      g.fillRect(x + 5.6 * m, 0, 0.05 * m, 410)
+      g.fillStyle = '#5b5e61'
+      g.fillRect(x, 410 - 0.1 * m, 6 * m, 0.1 * m)
     })
   })
   if (texture) texture.wrapS = THREE.RepeatWrapping
@@ -286,8 +261,8 @@ function buildPitBuilding(track: TrackData): THREE.Object3D[] {
   }
 
   const garages = sweep(track, from, to, (s) => [
-    [face(s), 0],
-    [face(s), GARAGE],
+    [face(s) - 7.4, 0],
+    [face(s) - 7.4, GARAGE],
   ])
   // The balcony's edge, which is where the sign is.
   const sign = sweep(track, from, to, (s) => [
@@ -327,9 +302,13 @@ function buildPitBuilding(track: TrackData): THREE.Object3D[] {
     for (const end of [a, b]) {
       const s = sampleAt(track, end)
       const shape = new THREE.Shape(
-        [[face(s) + 0.2, 0] as const, [face(s) + 0.2, GARAGE] as const, ...roofline(s)].map(
-          ([lateral, y]) => new THREE.Vector2(lateral, y),
-        ),
+        [
+          // Behind the garages, which run on past it underneath.
+          [face(s) - 7.6, 0] as const,
+          [face(s) - 7.6, GARAGE] as const,
+          [face(s) + 0.2, GARAGE] as const,
+          ...roofline(s),
+        ].map(([lateral, y]) => new THREE.Vector2(lateral, y)),
       )
       const cap = new THREE.ShapeGeometry(shape)
       const at = cap.getAttribute('position')
@@ -428,12 +407,15 @@ function buildPitStands(track: TrackData): THREE.Mesh {
   return mesh
 }
 
-/** Trusses across the road, with a banner on each. The one at the line has the lights. */
-function buildGantries(track: TrackData): THREE.Object3D[] {
+/** Where the start lights hang, m past the line: far enough to be seen from the front row. */
+const START_LIGHTS = 30
+
+/** Trusses across the road, with a banner on each. */
+function buildGantries(track: TrackData): Pits {
   const steel: THREE.BufferGeometry[] = []
   const banners: THREE.BufferGeometry[] = []
-  const lights: THREE.BufferGeometry[] = []
-  for (const at of [-168, 1, 214, 606]) {
+  let lights: StartLights | null = null
+  for (const at of [-168, 1, START_LIGHTS, 214, 606]) {
     const s = sampleAt(track, at)
     const left = -(barrierLateral(s.width, s.wallLeft) + 0.6)
     const right = barrierLateral(s.width, s.wallRight) + 0.8
@@ -460,32 +442,18 @@ function buildGantries(track: TrackData): THREE.Object3D[] {
       if (face < 0) banner.rotateY(Math.PI)
       banners.push(put(banner.translate(middle, 7.45, face * 0.54)))
     }
-    if (at !== 1) continue
-    for (let i = 0; i < 5; i++) {
-      for (const y of [5.75, 6.25]) {
-        lights.push(
-          put(
-            new THREE.CylinderGeometry(0.17, 0.17, 0.1, 12)
-              .rotateX(Math.PI / 2)
-              .translate((i - 2) * 0.62, y, -0.62),
-          ),
-        )
-      }
-    }
-    steel.push(put(new THREE.BoxGeometry(3.3, 1.15, 0.2).translate(0, 6, -0.45)))
+    if (at === START_LIGHTS) lights = buildStartLights((part) => put(part.translate(0, 0, -0.62)))
   }
   const banner = new THREE.MeshBasicMaterial({
     map: bannerTexture('SLIPSTREAM', BLUE, '#f2f1ec'),
     side: THREE.FrontSide,
   })
   banner.color.multiplyScalar(0.85)
-  const red = new THREE.MeshBasicMaterial({ color: 0xff1408 })
-  red.color.multiplyScalar(3)
   const named = (name: string, mesh: THREE.Mesh): THREE.Mesh => {
     mesh.name = name
     return mesh
   }
-  return [
+  const objects = [
     named(
       'gantries',
       new THREE.Mesh(
@@ -494,8 +462,9 @@ function buildGantries(track: TrackData): THREE.Object3D[] {
       ),
     ),
     named('gantryBanners', new THREE.Mesh(mergeGeometries(banners), banner)),
-    named('startLights', new THREE.Mesh(mergeGeometries(lights), red)),
+    ...lights!.objects,
   ]
+  return { objects, lights: lights! }
 }
 
 /** The East Coast Parkway, east to west, where it rides over the circuit. */
@@ -616,14 +585,21 @@ function buildExpressway(clearance: (x: number, z: number) => number): THREE.Obj
   return [mesh, lights]
 }
 
-export function buildPits(
-  track: TrackData,
-  clearance: (x: number, z: number) => number,
-): THREE.Object3D[] {
-  return [
-    ...buildPitBuilding(track),
-    buildPitStands(track),
-    ...buildGantries(track),
-    ...buildExpressway(clearance),
-  ]
+export interface Pits {
+  objects: THREE.Object3D[]
+  lights: StartLights
+}
+
+export function buildPits(track: TrackData, clearance: (x: number, z: number) => number): Pits {
+  const gantries = buildGantries(track)
+  return {
+    objects: [
+      ...buildPitBuilding(track),
+      ...buildGarages(track),
+      buildPitStands(track),
+      ...gantries.objects,
+      ...buildExpressway(clearance),
+    ],
+    lights: gantries.lights,
+  }
 }

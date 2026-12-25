@@ -16,11 +16,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { marinaBayPlace } from '../track/circuits/marinaBay'
 import type { LonLat } from '../track/survey'
 import type { TrackData } from '../track/spline'
-import { paintTexture } from './canvas'
 import { buildBlocks, FACADE, massing, type Block } from './facade'
+import { boulevardBlocks, buildCrossings } from './crossings'
+import { buildFurniture } from './furniture'
+import { clock } from './people'
 import { buildPits, expresswayPath } from './pits'
 import { random } from './random'
 import { sampleAt } from './paint'
+import { buildStands } from './stands'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
 
 /** The shoreline of the bay, traced coarsely. */
@@ -83,6 +86,10 @@ export interface City {
   objects: THREE.Object3D[]
   /** True where nothing should be planted: water, buildings and grandstands. */
   isTaken: (x: number, z: number) => boolean
+  /** Fill the stands near here with solid people, and move everybody. */
+  update: (x: number, z: number, seconds: number) => void
+  /** Light the first so many columns of the start lights. */
+  startLights: (columns: number) => void
   dispose: () => void
 }
 
@@ -217,160 +224,6 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
   return mesh
 }
 
-/** Raked seats full of people, in 12m lengths. */
-function buildStands(
-  track: TrackData,
-  clearance: (x: number, z: number) => number,
-): THREE.InstancedMesh[] {
-  const lengthOfOne = 12
-  const depth = 14
-  const rise = 9.5
-  const spans: [from: number, to: number, side: number][] = [
-    [4735, 236, 1],
-    [256, 340, 1],
-    [412, 484, 1],
-    [2170, 2430, -1],
-    [4350, 4530, 1],
-    [1710, 1840, 1],
-    [3540, 3680, 1],
-  ]
-  const matrices: THREE.Matrix4[] = []
-  const up = new THREE.Vector3(0, 1, 0)
-  for (const [from, to, side] of spans) {
-    const span = (to - from + track.length) % track.length
-    for (let d = 0; d < span; d += lengthOfOne) {
-      const index = Math.round((((from + d) % track.length) / track.length) * track.samples.length)
-      const sample = track.samples[index % track.samples.length]!
-      const lateral = sample.width + (side < 0 ? sample.wallLeft : sample.wallRight) + 2.6
-      const [backX, backZ] = offsetPoint(sample, side * (lateral + depth))
-      if (clearance(backX, backZ) < depth) continue
-      const [x, z] = offsetPoint(sample, side * lateral)
-      const turn = new THREE.Quaternion().setFromAxisAngle(
-        up,
-        sample.heading + (side < 0 ? Math.PI : 0),
-      )
-      matrices.push(
-        new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(1, 1, 1)),
-      )
-    }
-  }
-
-  // A row of people to each step, sitting up. Painted on a ramp instead, a crowd seen
-  // from the road is foreshortened into streaks.
-  const rows = 12
-  const seats = mergeGeometries([
-    ...Array.from({ length: rows }, (_, row) => {
-      const quad = new THREE.PlaneGeometry(lengthOfOne, 1.15)
-      const uv = quad.getAttribute('uv')
-      const from = 1 - (row + 1) / 16
-      for (let i = 0; i < uv.count; i++) uv.setY(i, from + uv.getY(i) / 16)
-      return quad
-        .rotateX(-0.25)
-        .rotateY(-Math.PI / 2)
-        .translate(((row + 0.5) / rows) * depth, 2.4 + (row / rows) * rise + 0.5, 0)
-    }),
-    // The steps behind them, in the dark of the gap between two rows.
-    (() => {
-      const ramp = new THREE.PlaneGeometry(lengthOfOne, Math.hypot(depth, rise))
-      const uv = ramp.getAttribute('uv')
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 1 - 61 / 1024)
-      return ramp
-        .rotateX(-Math.PI / 2)
-        .rotateY(-Math.PI / 2)
-        .rotateZ(Math.atan2(rise, depth))
-        .translate(depth / 2, 2.2 + rise / 2, 0)
-    })(),
-  ])
-  const crowd = paintTexture(1024, 1024, (g) => {
-    const dice = random(0xc0de)
-    const [seat, row] = [1024 / 24, 1024 / 16]
-    for (let y = 0; y < 16; y++) {
-      const top = y * row
-      // The step in shadow, then the edge of the one below catching the light.
-      g.fillStyle = '#0c0d0f'
-      g.fillRect(0, top, 1024, row)
-      g.fillStyle = '#4a4b4d'
-      g.fillRect(0, top + row - 6, 1024, 6)
-      for (let i = 0; i < 24; i++) {
-        const x = (i + 0.5) * seat + (dice() - 0.5) * 7
-        const light = 0.7 + dice() * 0.5
-        const tint = (r: number, b: number, c: number): string =>
-          `rgb(${r * light},${b * light},${c * light})`
-        g.fillStyle = tint(60, 66, 78)
-        g.fillRect(i * seat + 5, top + 26, seat - 10, 32)
-        if (dice() < 0.09) continue
-        const sit = (dice() - 0.5) * 8
-        // A Ferrari crowd, mostly.
-        const shirt = dice()
-        g.fillStyle =
-          shirt < 0.36
-            ? tint(214, 34, 24)
-            : shirt < 0.62
-              ? tint(214, 210, 200)
-              : shirt < 0.82
-                ? tint(38, 42, 52)
-                : tint(232, 126, 28)
-        g.beginPath()
-        g.ellipse(x, top + 48 + sit, 15, 20, 0, Math.PI, 0)
-        g.lineTo(x + 14, top + row - 6)
-        g.lineTo(x - 14, top + row - 6)
-        g.fill()
-        const skin = 0.55 + dice() * 0.5
-        g.fillStyle = tint(178 * skin, 128 * skin, 98 * skin)
-        g.beginPath()
-        g.ellipse(x, top + 20 + sit, 7, 9, 0, 0, Math.PI * 2)
-        g.fill()
-        // Hair or a cap.
-        g.fillStyle = dice() < 0.3 ? tint(170, 16, 20) : tint(30, 24, 20)
-        g.beginPath()
-        g.ellipse(x, top + 17 + sit, 7.5, 7, 0, Math.PI, 0)
-        g.fill()
-        if (dice() < 0.03) {
-          g.fillStyle = '#dfe9ff'
-          g.fillRect(x + 8, top + 26 + sit, 7, 5)
-        }
-      }
-    }
-  })
-  if (crowd) crowd.wrapS = THREE.RepeatWrapping
-  const hoarding = new THREE.BoxGeometry(0.3, 2.6, lengthOfOne).translate(0, 1.3, 0)
-  const people = new THREE.MeshStandardMaterial({
-    map: crowd,
-    // Turned towards the road, and so towards its lamps, which light nothing by
-    // themselves out here.
-    emissive: 0x8a857c,
-    emissiveMap: crowd,
-    roughness: 1,
-    side: THREE.DoubleSide,
-  })
-  // Each length starts at a different seat, or the same faces sit every 12m.
-  people.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <uv_vertex>',
-      '#include <uv_vertex>\n vMapUv.x += floor(fract(float(gl_InstanceID) * 0.618) * 24.0) / 24.0;',
-    )
-  }
-  const seating = new THREE.InstancedMesh(seats, people, matrices.length)
-  const frame = new THREE.InstancedMesh(
-    mergeGeometries([
-      hoarding,
-      // Open to the sky, with a rail along the back.
-      new THREE.BoxGeometry(0.12, 1.1, lengthOfOne).translate(depth + 0.2, rise + 3, 0),
-      new THREE.BoxGeometry(0.3, rise + 3, 0.3).translate(depth + 0.2, (rise + 3) / 2, 0),
-    ]),
-    new THREE.MeshStandardMaterial({ color: 0x6c7076, roughness: 0.7, metalness: 0.3 }),
-    matrices.length,
-  )
-  matrices.forEach((matrix, i) => {
-    seating.setMatrixAt(i, matrix)
-    frame.setMatrixAt(i, matrix)
-  })
-  seating.name = 'crowd'
-  frame.name = 'stands'
-  for (const mesh of [seating, frame]) mesh.frustumCulled = false
-  return [seating, frame]
-}
-
 /** Anderson Bridge: three white steel arches the road runs between. */
 function buildBridge(track: TrackData): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = []
@@ -416,7 +269,7 @@ export function buildCity(track: TrackData): City {
     insidePolygon(bay, x, z) || insidePolygon(basin, x, z)
 
   const dice = random(0x5196)
-  const blocks: Block[] = []
+  const blocks: Block[] = boulevardBlocks(track)
   const downtown = marinaBayPlace(LANDMARKS.downtown)
   // Kept clear of invented buildings: the landmarks' own ground, and the Padang.
   const reserved = [
@@ -436,6 +289,18 @@ export function buildCity(track: TrackData): City {
     }),
     // Park and promenade: nothing taller than a tree between the road and the water,
     // or round the first corners.
+    // Republic Boulevard has nothing on it but trees and the expressway, and the hotels
+    // on the left of Raffles Boulevard stand well back.
+    ...Array.from({ length: 16 }, (_, i) => 480 + i * 30).flatMap((at) =>
+      [-48, 48].map((lateral) => {
+        const [x, z] = offsetPoint(sampleAt(track, at), lateral)
+        return { x, z, radius: 46 }
+      }),
+    ),
+    ...Array.from({ length: 13 }, (_, i) => 930 + i * 30).map((at) => {
+      const [x, z] = offsetPoint(sampleAt(track, at), -44)
+      return { x, z, radius: 42 }
+    }),
     ...[-330, -270, -210, -150, -90, -30, 30, 90, 150, 210, 270, 330, 390, 450].map((at) => {
       const s = sampleAt(track, at)
       const [x, z] = offsetPoint(s, 45)
@@ -515,24 +380,35 @@ export function buildCity(track: TrackData): City {
   water.name = 'bay'
 
   const stands = buildStands(track, clearance)
-  const seats: THREE.Vector3[] = []
-  const matrix = new THREE.Matrix4()
-  for (let i = 0; i < stands[0]!.count; i++) {
-    stands[0]!.getMatrixAt(i, matrix)
-    seats.push(new THREE.Vector3(5, 0, 0).applyMatrix4(matrix))
-  }
   const isTaken = (x: number, z: number): boolean =>
     isWater(x, z) ||
-    seats.some((seat) => Math.hypot(seat.x - x, seat.z - z) < 11) ||
-    blocks.some((b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.width, b.depth) / 2 + 3)
+    stands.middles.some((seat) => Math.hypot(seat.x - x, seat.z - z) < 11) ||
+    blocks.some((b) => {
+      const [dx, dz] = [x - b.x, z - b.z]
+      const across = dx * Math.cos(b.heading) - dz * Math.sin(b.heading)
+      const along = dx * Math.sin(b.heading) + dz * Math.cos(b.heading)
+      return Math.abs(across) < b.width / 2 + 4 && Math.abs(along) < b.depth / 2 + 4
+    })
 
+  const pits = buildPits(track, clearance)
   const objects = [
-    buildBlocks(blocks.flatMap(massing)),
+    ...buildBlocks(blocks.flatMap(massing), clearance),
     landmarks,
     water,
-    ...stands,
-    ...buildPits(track, clearance),
+    ...stands.objects,
+    ...pits.objects,
+    ...buildCrossings(track),
+    ...buildFurniture(track),
     buildBridge(track),
   ]
-  return { objects, isTaken, dispose: () => disposeAll(objects) }
+  return {
+    objects,
+    isTaken,
+    update(x, z, seconds) {
+      clock.value = seconds
+      stands.update(x, z)
+    },
+    startLights: pits.lights.show,
+    dispose: () => disposeAll(objects),
+  }
 }

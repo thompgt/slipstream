@@ -86,11 +86,11 @@ describe('buildTrackMesh', () => {
   })
 
   it('lays the road down at the width the samples declare', () => {
-    // Band 5 is the outer strip of asphalt on the right. Its outer edge should sit
+    // Band 3 is the asphalt, between the two white lines. Its right edge should sit
     // just inside the declared half-width — if the mesh and the query disagree
     // about where the road ends, the white line stops meaning anything.
     for (let sample = 0; sample < track.samples.length; sample += 7) {
-      const vertex = sample * VERTICES_PER_SAMPLE + 5 * 2 + 1
+      const vertex = sample * VERTICES_PER_SAMPLE + 3 * 2 + 1
       const x = position.getX(vertex)
       const z = position.getZ(vertex)
       const distanceFromCentre = Math.hypot(x, z)

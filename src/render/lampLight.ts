@@ -12,9 +12,9 @@
  * the road ran straight on, which is wrong by a little and never noticed.
  */
 
-/** Metres between lamps. They hang in a string, close enough to light the road evenly. */
-export const LAMP_SPACING = 7
-/** Metres between the masts that hold the string up. */
+/** Metres between lamps, as published for the real ones: close enough to light evenly. */
+export const LAMP_SPACING = 4
+/** Metres between the masts that hold the truss up. */
 export const MAST_SPACING = 28
 /** Underside of the lamp, m above the road. */
 export const LAMP_HEIGHT = 10.36
@@ -24,7 +24,7 @@ export const LAMP_REACH = 3.1
 export const LAMP_GLSL = /* glsl */ `
   const float LAMP_SPACING = ${LAMP_SPACING.toFixed(1)};
   const float LAMP_HEIGHT = ${LAMP_HEIGHT.toFixed(2)};
-  const vec3 LAMP_COLOUR = vec3(1.0, 0.93, 0.83);
+  const vec3 LAMP_COLOUR = vec3(1.0, 0.99, 0.975);
 
   // 1 up to 'from', 0 past 'to'. A smoothstep with its edges swapped is undefined.
   float falling(float from, float to, float x) {
@@ -32,12 +32,12 @@ export const LAMP_GLSL = /* glsl */ `
   }
 
   // Light arriving from the string overhead, as if it were one long tube, and from
-  // the weaker one on the far side. Closed form: seven metres apart and ten up, no
+  // the weaker one on the far side. Closed form: four metres apart and ten up, no
   // one lamp has a pool of its own. About 1 directly underneath.
   float lampPool(vec3 p, vec3 n, float lampAcross) {
     vec2 near_ = vec2(lampAcross, LAMP_HEIGHT) - p.xy;
     vec2 far_ = vec2(-lampAcross, LAMP_HEIGHT) - p.xy;
-    float beat = 1.0 + 0.05 * cos(p.z * 6.2832 / LAMP_SPACING);
+    float beat = 1.0 + 0.02 * cos(p.z * 6.2832 / LAMP_SPACING);
     return LAMP_HEIGHT * (
       beat * max(dot(n.xy, near_), 0.0) / dot(near_, near_)
       + 0.55 * max(dot(n.xy, far_), 0.0) / dot(far_, far_));
@@ -71,7 +71,7 @@ export const LAMP_GLSL = /* glsl */ `
     float along = abs(fract(hit.z / LAMP_SPACING + 0.5) - 0.5) * LAMP_SPACING;
     // Softer the further off the lamp is, or distant ones break into sparkle.
     float soft = 0.35 + t * 0.03;
-    float bar = falling(0.6, 0.6 + soft, along)
+    float bar = falling(0.42, 0.42 + soft, along)
       * falling(0.4, 0.4 + soft, abs(abs(hit.x) - abs(lampAcross)));
     return bar * (0.05 + 0.95 * pow(1.0 - max(dot(n, toEye), 0.0), 5.0)) * falling(30.0, 90.0, t);
   }
