@@ -35,6 +35,7 @@ import {
 } from './cameras'
 import { buildCity } from './city'
 import { createGlow } from './glow'
+import { createGpuClock } from './gpuClock'
 import { buildVisor, createHead } from './helmetCam'
 import { LAMP_REACH } from './lampLight'
 import { createPacer } from './pacing'
@@ -100,9 +101,10 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   const { track } = options
   const tuning = options.tuning ?? cameraSetup
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  // Capped at 1.5: the frame is drawn to a multisampled float target and blurred
-  // for the lamps' glow, and past this every extra pixel is paid for three times.
+  // No antialiasing of the canvas itself: the scene is smoothed in its own target
+  // before it gets there, and only one full-screen triangle is ever drawn here.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  // Capped at 1.5: past that the difference is hard to see and easy to pay for.
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
   renderer.setSize(window.innerWidth, window.innerHeight)
   // Filmic response instead of clipping. A lamp and the shadow under a sidepod
@@ -237,6 +239,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   const onTrack = createTrackPosition()
 
   const glow = createGlow(renderer, scene, camera)
+  const clock = createGpuClock(renderer)
   const pace = createPacer(renderer.getPixelRatio())
 
   // Camera state, render-side only. Starts behind the car's spawn pose.
@@ -295,7 +298,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         // different rates, and coupling them would put framerate into the sim.
         const dt = Math.min((now - lastFrameTime) / 1000, 0.1)
         lastFrameTime = now
-        const sharpness = pace(dt)
+        const sharpness = pace(dt, clock.last())
         if (sharpness !== null) {
           renderer.setPixelRatio(sharpness)
           glow.resize()
@@ -445,7 +448,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       // this frame, or the sky lags the view by one frame at the horizon.
       sky.position.copy(camera.position)
 
+      clock.begin()
       glow.render()
+      clock.end()
     },
     resize,
     cycleView() {
