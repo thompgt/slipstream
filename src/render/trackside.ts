@@ -20,8 +20,10 @@ import { MARINA_BAY_GARAGES } from '../track/circuits/marinaBay'
 import { barrierLateral, outerLateral } from '../track/layout'
 import type { TrackData, TrackSample } from '../track/spline'
 import { paintTexture } from './canvas'
-import { LAMP_REACH, LAMP_SPACING, MAST_SPACING } from './lampLight'
+import { buildLamps } from './lamps'
+import { inPieces, limited } from './pieces'
 import { random } from './random'
+import { buildTrees } from './trees'
 
 const WALL = {
   height: 1.05,
@@ -35,7 +37,7 @@ const WALL = {
   /** Samples per segment. Two is 4m, or 15cm of sag in the tightest hairpin. */
   stride: 2,
   /** Segments per culled piece. */
-  chunk: 56,
+  chunk: 120,
   /** Metres one repeat of the board texture covers. */
   boards: 24,
 } as const
@@ -46,7 +48,8 @@ export const offsetPoint = (sample: TrackSample, lateral: number): [number, numb
   sample.z - Math.sin(sample.heading) * lateral,
 ]
 
-const wallAt = (sample: TrackSample, side: number): number => side * outerLateral(sample, side)
+export const wallAt = (sample: TrackSample, side: number): number =>
+  side * outerLateral(sample, side)
 
 /** Metres from the line, negative before it. */
 const fromLine = (track: TrackData, sample: TrackSample): number =>
@@ -180,7 +183,7 @@ function buildWalls(track: TrackData): THREE.Object3D[] {
   const wallMaterial = new THREE.MeshStandardMaterial({
     map: boards,
     // The strings light both walls alike. The key light comes from one side only.
-    emissive: 0x6a6660,
+    emissive: 0x666768,
     emissiveMap: boards,
     roughness: 0.6,
     envMapIntensity: 0.5,
@@ -207,7 +210,7 @@ function buildWalls(track: TrackData): THREE.Object3D[] {
 
       // Blue round the start and the first corners, the darker mix elsewhere.
       const at = fromLine(track, here)
-      const blue = (at > -420 && at < 640) || Math.floor(here.distance / 420) % 3 === 0
+      const blue = (at > -420 && at < 1720) || Math.floor(here.distance / 420) % 3 === 0
       const v = (up: number): number => (blue ? 0.503 : 0.003) + up * 0.494
 
       const run = (side: number, faceA: number, faceB: number, behind: boolean): void => {
@@ -285,14 +288,14 @@ function buildWalls(track: TrackData): THREE.Object3D[] {
     wallMesh.receiveShadow = true
     const fenceMesh = new THREE.Mesh(fence.build(), fenceMaterial)
     fenceMesh.name = 'fence'
-    objects.push(wallMesh, fenceMesh)
+    objects.push(wallMesh, limited(fenceMesh, 700))
   }
-  objects.push(buildPosts(track), buildPavement(track))
+  objects.push(...buildPosts(track), buildPavement(track), buildLawn(track))
   return objects
 }
 
 /** Fence posts: an upright on the back of the wall, cranked over at the top. */
-function buildPosts(track: TrackData): THREE.InstancedMesh {
+function buildPosts(track: TrackData): THREE.InstancedMesh[] {
   const { samples } = track
   const step = Math.round(WALL.posts / track.spacing)
   const upright = WALL.fence - 0.75
@@ -305,9 +308,7 @@ function buildPosts(track: TrackData): THREE.InstancedMesh {
   const post = mergeGeometries([
     // Three sides and no ends: there are 2,400 of these.
     new THREE.CylinderGeometry(0.06, 0.06, upright, 3, 1, true).translate(0, 0.3 + upright / 2, 0),
-    // Bent over in two goes, so the top is a curve and not an elbow.
-    crank([0, WALL.fence - 0.45], [-0.16, WALL.fence + 0.05]),
-    crank([-0.16, WALL.fence + 0.05], [-WALL.lean, WALL.fence + WALL.lean]),
+    crank([0, WALL.fence - 0.45], [-WALL.lean, WALL.fence + WALL.lean]),
   ])
   const matrices: THREE.Matrix4[] = []
   const up = new THREE.Vector3(0, 1, 0)
@@ -334,8 +335,7 @@ function buildPosts(track: TrackData): THREE.InstancedMesh {
   )
   matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
   mesh.name = 'fencePosts'
-  mesh.frustumCulled = false
-  return mesh
+  return inPieces(mesh, { range: 300 })
 }
 
 /**
@@ -355,7 +355,7 @@ function buildPavement(track: TrackData): THREE.Mesh {
     for (const side of [-1, 1]) {
       if (beforeGarages(track, here, side)) continue
       const at = (s: TrackSample, out: number): [number, number] =>
-        offsetPoint(s, wallAt(s, side) + side * (WALL.thickness + out))
+        offsetPoint(s, wallAt(s, side) + side * (WALL.thickness + Math.min(out, room(s, side))))
       strip.quad(
         side,
         [at(here, 0), -0.11, d0, 0],
@@ -392,6 +392,81 @@ function buildPavement(track: TrackData): THREE.Mesh {
   return mesh
 }
 
+/**
+ * How far out from the wall something along the road may reach before it meets itself:
+ * on the inside of a corner, the middle of the bend.
+ */
+const room = (s: TrackSample, side: number): number =>
+  s.curvature * side > 0
+    ? Math.max(0.5, 0.85 / Math.abs(s.curvature) - outerLateral(s, side) - WALL.thickness)
+    : Infinity
+
+/** Where the road runs through park or along a planted verge, m from the line. */
+const LAWNS: readonly (readonly [from: number, to: number])[] = [
+  [496, 1236],
+  [1264, 1366],
+  [1424, 1700],
+]
+
+/** Grass behind the footpath, lit from the road and fading out of reach of it. */
+function buildLawn(track: TrackData): THREE.Mesh {
+  const positions: number[] = []
+  const colours: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  const steps = [
+    [2.6, 1.5],
+    [9, 0.95],
+    [18, 0.42],
+    [34, 0.13],
+  ] as const
+  for (const [from, to] of LAWNS) {
+    for (const side of [-1, 1]) {
+      const first = positions.length / 3
+      const count = Math.floor((to - from) / 4)
+      for (let i = 0; i <= count; i++) {
+        const s = track.samples[Math.round((from + i * 4) / track.spacing) % track.samples.length]!
+        for (const [out, light] of steps) {
+          const reach = Math.min(out, room(s, side))
+          const [x, z] = offsetPoint(s, wallAt(s, side) + side * (WALL.thickness + reach))
+          positions.push(x, -0.09, z)
+          colours.push(0.055 * light, 0.1 * light, 0.032 * light)
+          uvs.push(x / 5, z / 5)
+        }
+        if (i === count) continue
+        for (let k = 0; k + 1 < steps.length; k++) {
+          const a = first + i * steps.length + k
+          const b = a + steps.length
+          if (side > 0) indices.push(a, b, a + 1, a + 1, b, b + 1)
+          else indices.push(a, a + 1, b, b, a + 1, b + 1)
+        }
+      }
+    }
+  }
+  const dice = random(0x6a55)
+  const map = paintTexture(256, 256, (g) => {
+    g.fillStyle = '#b4b4b4'
+    g.fillRect(0, 0, 256, 256)
+    for (let i = 0; i < 9000; i++) {
+      const tone = 110 + dice() * 145
+      g.fillStyle = `rgba(${tone},${tone},${tone * 0.8},0.5)`
+      g.fillRect(dice() * 256, dice() * 256, 1, 2 + dice() * 4)
+    }
+  })
+  if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide }),
+  )
+  mesh.name = 'lawn'
+  return mesh
+}
+
 type Corner = [at: [number, number], y: number, u: number, v: number]
 
 /** Collects quads whose lit side faces the road. */
@@ -421,298 +496,6 @@ function ribbon(): {
       return geometry
     },
   }
-}
-
-/**
- * The lamps: strings of them on a cable over the edge of the road, held up by a mast
- * every so often.
- *
- * The string is the look of the race. From the car it is a dotted line that draws the
- * next corner before the road does, and its beat overhead is what speed is counted by.
- * One runs on the right for the whole lap; the pits have a second, over the pit wall.
- */
-function buildLamps(
-  track: TrackData,
-  clearance: (x: number, z: number) => number,
-): THREE.Object3D[] {
-  const masts: THREE.Matrix4[] = []
-  const strung: THREE.Matrix4[] = []
-  const heads: number[] = []
-  const up = new THREE.Vector3(0, 1, 0)
-  const one = new THREE.Vector3(1, 1, 1)
-  const height = 10.5
-  const reach = 1.1 + LAMP_REACH
-  const every = Math.round(MAST_SPACING / LAMP_SPACING)
-
-  const hang = (i: number, side: number, face: number): void => {
-    const sample =
-      track.samples[Math.round((i * LAMP_SPACING) / track.spacing) % track.samples.length]!
-    const turn = new THREE.Quaternion().setFromAxisAngle(
-      up,
-      sample.heading + (side > 0 ? 0 : Math.PI),
-    )
-    const place = (lateral: number): THREE.Matrix4 => {
-      const [x, z] = offsetPoint(sample, lateral)
-      return new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), turn, one)
-    }
-    const lamp = place(face - side * LAMP_REACH)
-    strung.push(lamp)
-    heads.push(lamp.elements[12]!, height - 0.3, lamp.elements[14]!)
-    if (i % every === 0) masts.push(place(face + side * 1.1))
-  }
-
-  const count = Math.round(track.length / LAMP_SPACING)
-  for (let i = 0; i < count; i++) {
-    const sample =
-      track.samples[Math.round((i * LAMP_SPACING) / track.spacing) % track.samples.length]!
-    // Whichever side is free. Where the circuit runs beside itself neither may be.
-    for (const side of [1, -1]) {
-      const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * 1.1)
-      const uneven = Math.abs(outerLateral(sample, -1) - outerLateral(sample, 1))
-      if (clearance(x, z) < -uneven - 0.5) continue
-      hang(i, side, wallAt(sample, side))
-      break
-    }
-    if (sample.pit?.walled) hang(i, -1, -barrierLateral(sample.width, sample.wallLeft) - 0.6)
-  }
-
-  const structure = new THREE.InstancedMesh(
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.09, 0.17, height + 0.6, 8, 1, true).translate(
-        0,
-        height / 2 + 0.3,
-        0,
-      ),
-      new THREE.BoxGeometry(reach, 0.1, 0.1).translate(-reach / 2, height, 0),
-    ]),
-    new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.5, metalness: 0.5 }),
-    masts.length,
-  )
-  const string = new THREE.InstancedMesh(
-    mergeGeometries([
-      new THREE.CylinderGeometry(0.03, 0.03, LAMP_SPACING + 0.3, 3, 1, true)
-        .rotateX(Math.PI / 2)
-        .translate(0, height, 0),
-      new THREE.BoxGeometry(0.55, 0.2, 0.85).translate(0, height - 0.12, 0),
-    ]),
-    new THREE.MeshStandardMaterial({ color: 0x4b5054, roughness: 0.6 }),
-    strung.length,
-  )
-  // Brighter than white on purpose: past 1.0 is what the bloom picks up.
-  const glow = new THREE.MeshBasicMaterial({
-    color: 0xfff3e0,
-    fog: false,
-    side: THREE.DoubleSide,
-  })
-  glow.color.multiplyScalar(9)
-  // Hangs a little below its housing, so it is seen along the road as well as from
-  // underneath.
-  const lights = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.46, 0.1, 0.74).translate(0, height - 0.27, 0),
-    glow,
-    strung.length,
-  )
-  masts.forEach((matrix, i) => structure.setMatrixAt(i, matrix))
-  strung.forEach((matrix, i) => {
-    string.setMatrixAt(i, matrix)
-    lights.setMatrixAt(i, matrix)
-  })
-  structure.name = 'lampMasts'
-  string.name = 'lampString'
-  lights.name = 'lamps'
-  for (const mesh of [structure, string, lights]) mesh.frustumCulled = false
-
-  const flare = paintTexture(64, 64, (g) => {
-    const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32)
-    fade.addColorStop(0, 'rgba(255,246,230,0.9)')
-    fade.addColorStop(0.25, 'rgba(255,240,215,0.22)')
-    fade.addColorStop(1, 'rgba(255,235,200,0)')
-    g.fillStyle = fade
-    g.fillRect(0, 0, 64, 64)
-  })
-  const halos = new THREE.Points(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(heads, 3)),
-    new THREE.PointsMaterial({
-      map: flare,
-      size: 2.6,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      fog: false,
-    }),
-  )
-  // Right under a lamp its halo would fill the screen, then vanish all at once
-  // when its centre left the frame.
-  halos.material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <logdepthbuf_vertex>',
-      '#include <logdepthbuf_vertex>\n gl_PointSize = min(gl_PointSize, 60.0);',
-    )
-  }
-  halos.name = 'lampHalos'
-  halos.frustumCulled = false
-  return [structure, string, lights, halos]
-}
-
-/** A spray of leaves, several to a card. */
-const leafTexture = (): THREE.CanvasTexture | null =>
-  paintTexture(512, 512, (g) => {
-    const dice = random(0x1eaf)
-    g.clearRect(0, 0, 512, 512)
-    g.scale(2, 2)
-    for (let i = 0; i < 1500; i++) {
-      // Denser in the middle, so the edge of a card is a ragged one.
-      const angle = dice() * Math.PI * 2
-      const out = 112 * dice() ** 0.6
-      g.save()
-      g.translate(128 + Math.cos(angle) * out, 128 + Math.sin(angle) * out)
-      g.rotate(dice() * Math.PI * 2)
-      const tone = 0.5 + dice() * 0.7
-      g.fillStyle = `rgb(${74 * tone},${104 * tone},${46 * tone})`
-      g.beginPath()
-      g.ellipse(0, 0, 5, 2.1, 0, 0, Math.PI * 2)
-      g.fill()
-      g.restore()
-    }
-  })
-
-/** A trunk that forks low and spreads wide, which is what a rain tree does. */
-function branches(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = []
-  const limb = (from: THREE.Vector3, to: THREE.Vector3, thick: number, thin: number): void => {
-    const along = to.clone().sub(from)
-    const geometry = new THREE.CylinderGeometry(
-      thin,
-      thick,
-      along.length(),
-      thick > 0.2 ? 6 : 3,
-      1,
-      true,
-    )
-    geometry.applyQuaternion(
-      new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0),
-        along.clone().normalize(),
-      ),
-    )
-    const middle = from.clone().add(to).multiplyScalar(0.5)
-    parts.push(geometry.translate(middle.x, middle.y, middle.z))
-  }
-  const fork = new THREE.Vector3(0.1, 2.9, 0)
-  limb(new THREE.Vector3(0, 0, 0), fork, 0.32, 0.22)
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2 + 0.4 * (i % 2)
-    const reach = (r: number, y: number): THREE.Vector3 =>
-      new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r)
-    limb(fork, reach(1.5, 4.7), 0.15, 0.09)
-    limb(reach(1.5, 4.7), reach(3.2, 5.9), 0.09, 0.04)
-  }
-  return mergeGeometries(parts)
-}
-
-/**
- * The canopy: cards of leaves laid over an umbrella.
- *
- * Their normals point out of the umbrella and not out of the cards, so the crown is
- * lit as one soft shape instead of as sixty flat ones.
- */
-function foliage(): THREE.BufferGeometry {
-  const dice = random(0x7ee5)
-  const parts: THREE.BufferGeometry[] = []
-  const at = new THREE.Vector3()
-  for (let i = 0; i < 46; i++) {
-    const angle = i * 2.39996
-    const out = Math.sqrt((i + 0.5) / 46)
-    const lump = 0.35 * Math.sin(angle * 3) + 0.5 * (dice() - 0.5)
-    at.set(
-      Math.cos(angle) * out * 4.3,
-      7.1 - 1.7 * out * out + lump - (i % 3 === 0 ? 0.8 : 0),
-      Math.sin(angle) * out * 4.3,
-    )
-    const size = 2.5 + dice() * 1.2
-    const card = new THREE.PlaneGeometry(size, size)
-    card.rotateX(-Math.PI / 2 + (dice() - 0.5) * 1.9)
-    card.rotateY(dice() * Math.PI * 2)
-    card.rotateZ((dice() - 0.5) * 1.3)
-    card.translate(at.x, at.y, at.z)
-    const position = card.getAttribute('position')
-    const normal = card.getAttribute('normal')
-    const colours = new Float32Array(position.count * 3)
-    for (let v = 0; v < position.count; v++) {
-      const y = position.getY(v)
-      const n = new THREE.Vector3(position.getX(v), (y - 4.4) * 1.7, position.getZ(v)).normalize()
-      normal.setXYZ(v, n.x, n.y, n.z)
-      // Dark inside and underneath, where leaves shade leaves.
-      const light = Math.min(1, Math.max(0.22, 0.25 + (y - 5) * 0.33))
-      colours.set([light, light, light], v * 3)
-    }
-    card.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-    parts.push(card)
-  }
-  return mergeGeometries(parts)
-}
-
-/** Rain trees along the parks, lit from above by the street. */
-function buildTrees(
-  track: TrackData,
-  clearance: (x: number, z: number) => number,
-  allowed: (x: number, z: number) => boolean,
-): THREE.InstancedMesh[] {
-  const dice = random(0xb17e)
-  const places: { x: number; z: number; scale: number }[] = []
-  for (let i = 0; i < track.samples.length; i += 7) {
-    const sample = track.samples[i]!
-    for (const side of [-1, 1]) {
-      // Two deep, so the gaps between the near ones are filled by the far ones.
-      for (const row of [5, 15]) {
-        if (dice() > (row > 5 ? 0.2 : 0.48)) continue
-        const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * (row + dice() * 8))
-        if (clearance(x, z) < 3.5 || !allowed(x, z)) continue
-        places.push({ x, z, scale: 0.8 + dice() * 0.7 })
-      }
-    }
-  }
-
-  const trunks = new THREE.InstancedMesh(
-    branches(),
-    new THREE.MeshStandardMaterial({ color: 0x4a3d31, roughness: 0.95 }),
-    places.length,
-  )
-  const leaves = new THREE.MeshStandardMaterial({
-    map: leafTexture(),
-    vertexColors: true,
-    // Thinned by the smoothing samples, not cut at a threshold, so a crown has a
-    // ragged edge at any distance.
-    alphaToCoverage: true,
-    alphaTest: 0.12,
-    roughness: 0.8,
-    envMapIntensity: 0.3,
-    side: THREE.DoubleSide,
-  })
-  // Lit by the crown's normals, whichever side of a card is showing. Three.js turns
-  // the normal round on the back of one, which left half of every crown black.
-  leaves.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\n normal = normalize(vNormal);',
-    )
-  }
-  const canopies = new THREE.InstancedMesh(foliage(), leaves, places.length)
-  const up = new THREE.Vector3(0, 1, 0)
-  places.forEach((tree, i) => {
-    const matrix = new THREE.Matrix4().compose(
-      new THREE.Vector3(tree.x, 0, tree.z),
-      new THREE.Quaternion().setFromAxisAngle(up, dice() * Math.PI * 2),
-      new THREE.Vector3().setScalar(tree.scale),
-    )
-    trunks.setMatrixAt(i, matrix)
-    canopies.setMatrixAt(i, matrix)
-  })
-  trunks.name = 'treeTrunks'
-  canopies.name = 'treeCanopies'
-  for (const mesh of [trunks, canopies]) mesh.frustumCulled = false
-  return [trunks, canopies]
 }
 
 /** Where the car has to be slowed from speed, m from the line. */

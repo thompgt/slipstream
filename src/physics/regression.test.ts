@@ -26,7 +26,7 @@ import { carSetup } from './carSetup'
 
 const drive = (car: Car, input: Partial<InputState>, seconds: number): Car => {
   Object.assign(car.input, input)
-  const steps = Math.round(seconds * 1000 / FIXED_DT)
+  const steps = Math.round((seconds * 1000) / FIXED_DT)
   for (let i = 0; i < steps; i++) stepCar(car, FIXED_DT, carSetup)
   return car
 }

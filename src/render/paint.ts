@@ -137,6 +137,30 @@ function strips(): Strip[] {
       right: shift(wallRight, -0.4),
       colour: PAINT.blue,
     },
+    // --- turn 5, and the run-off at turn 7 -------------------------------------
+    {
+      from: 738,
+      to: 916,
+      left: shift((s) => -outerLateral(s, -1), 0.4),
+      right: kerbLeft,
+      colour: PAINT.blue,
+    },
+    line(
+      738,
+      916,
+      shift((s) => -outerLateral(s, -1), 1.3),
+      0.14,
+      PAINT.white,
+    ),
+    { from: 766, to: 912, left: kerbRight, right: shift(wallRight, -0.12), colour: PAINT.yellow },
+    ...field(1622, 1716, shift(kerbRight, 0.4), shift(wallRight, -0.5)),
+    {
+      from: 1640,
+      to: 1700,
+      left: shift((s) => -outerLateral(s, -1), 0.12),
+      right: kerbLeft,
+      colour: PAINT.yellow,
+    },
     // The last corner, outside: yellow, the way the straight goes on to be.
     { from: -292, to: -216, left: kerbRight, right: shift(wallRight, -0.6), colour: PAINT.yellow },
     { from: -372, to: -322, left: pitOuter, right: kerbLeft, colour: PAINT.blue },

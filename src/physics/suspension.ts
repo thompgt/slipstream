@@ -28,7 +28,12 @@ import { GRAVITY, type CarSetup } from './carSetup'
  * literal index is `number`, not `number | undefined` — this is read four times
  * per car per step and the guards would be pure noise.
  */
-export type WheelLoads = [front_left: number, front_right: number, rear_left: number, rear_right: number]
+export type WheelLoads = [
+  front_left: number,
+  front_right: number,
+  rear_left: number,
+  rear_right: number,
+]
 
 export const FL = 0
 export const FR = 1
@@ -187,9 +192,13 @@ export function wheelLoads(
 
   const elasticTotal = lateralForce * arm
   const elasticFront =
-    stiffnessTotal > 0 ? (elasticTotal * (stiffnessFront / stiffnessTotal)) / suspension.trackFront : 0
+    stiffnessTotal > 0
+      ? (elasticTotal * (stiffnessFront / stiffnessTotal)) / suspension.trackFront
+      : 0
   const elasticRear =
-    stiffnessTotal > 0 ? (elasticTotal * (stiffnessRear / stiffnessTotal)) / suspension.trackRear : 0
+    stiffnessTotal > 0
+      ? (elasticTotal * (stiffnessRear / stiffnessTotal)) / suspension.trackRear
+      : 0
 
   const lateralFront = geometricFront + elasticFront
   const lateralRear = geometricRear + elasticRear

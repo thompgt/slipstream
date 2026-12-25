@@ -40,7 +40,9 @@ import { buildVisor, createHead } from './helmetCam'
 import { LAMP_REACH } from './lampLight'
 import { createPacer } from './pacing'
 import { buildPaint } from './paint'
+import { inRange } from './pieces'
 import { buildReflections, buildSky, floodDirection, FLOOD, SKY } from './sky'
+import { columnsLit } from './startLights'
 import { disposeGrain, groundGrain, sharpenGrain } from './surfaceTexture'
 import { buildGridPaint, buildKerbs, buildTrackMesh, trackBounds } from './trackMesh'
 import { buildTrackside, disposeAll } from './trackside'
@@ -58,6 +60,8 @@ export interface Renderer {
   cycleView: () => View
   /** Which camera is live, for the overlay. */
   view: () => CameraRig
+  /** Run the start lights, from now. */
+  start: (world: World) => void
   /** The scene itself, for looking at from the console in development. */
   inspect: Inspection
   dispose: () => void
@@ -223,7 +227,12 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   // plane would be furniture around nothing.
   const city = track ? buildCity(track) : null
   const trackside = track ? buildTrackside(track, (x, z) => !city?.isTaken(x, z)) : null
-  for (const object of [...(trackside?.objects ?? []), ...(city?.objects ?? [])]) stage.add(object)
+  /** Pieces of scenery that are not worth drawing from far away. */
+  const nearby: THREE.Mesh[] = []
+  for (const object of [...(trackside?.objects ?? []), ...(city?.objects ?? [])]) {
+    stage.add(object)
+    if (object instanceof THREE.Mesh && object.userData.range !== undefined) nearby.push(object)
+  }
 
   const carMesh = buildCarMesh()
   const car = carMesh.group
@@ -291,12 +300,18 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
 
   const inspect: Inspection = { scene, camera, gl: renderer, photo: null }
 
+  let startedAt = 0
+
   return {
     inspect,
+    start(world) {
+      startedAt = world.time
+    },
     draw(world, alpha) {
       const player = world.cars[0]
       if (player) {
         const now = performance.now()
+        city?.startLights(columnsLit((world.time - startedAt) / 1000))
         // Render-side dt, clamped. Every smoothing and animation below is
         // cosmetic and must not depend on the physics clock — the two run at
         // different rates, and coupling them would put framerate into the sim.
@@ -451,6 +466,11 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       // can never be driven out of. Done after the camera has been moved for
       // this frame, or the sky lags the view by one frame at the horizon.
       sky.position.copy(camera.position)
+
+      // The scenery is in the simulation's axes, so its x is the other way round.
+      const [seenX, seenZ] = [-camera.position.x, camera.position.z]
+      city?.update(seenX, seenZ, elapsed)
+      for (const mesh of nearby) mesh.visible = inRange(mesh, seenX, seenZ)
 
       clock.begin()
       glow.render()
