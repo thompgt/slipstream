@@ -146,6 +146,35 @@ const garageTexture = (): THREE.CanvasTexture | null => {
   return texture
 }
 
+/** The end wall: cladding, a slot of window, and light washing up it from the paddock. */
+const endTexture = (): THREE.CanvasTexture | null => {
+  const texture = paintTexture(1024, 768, (g) => {
+    const wash = g.createLinearGradient(0, 0, 0, 768)
+    wash.addColorStop(0, '#2c3a35')
+    wash.addColorStop(0.55, '#4d6158')
+    wash.addColorStop(1, '#93a598')
+    g.fillStyle = wash
+    g.fillRect(0, 0, 1024, 768)
+    for (let x = 0; x < 1024; x += 64) {
+      g.fillStyle = 'rgba(8,14,12,0.4)'
+      g.fillRect(x, 0, 2, 768)
+      g.fillStyle = 'rgba(255,255,255,0.07)'
+      g.fillRect(x + 2, 0, 2, 768)
+    }
+    g.fillStyle = 'rgba(8,14,12,0.35)'
+    for (let y = 0; y < 768; y += 128) g.fillRect(0, y, 1024, 2)
+    // Counted back from the lane: the wall runs from 1024 (the lane) down to 0.
+    g.fillStyle = '#151a1b'
+    g.fillRect(300, 250, 560, 74)
+    g.fillStyle = '#e9d9ae'
+    for (let i = 0; i < 9; i++) if (i % 4 !== 2) g.fillRect(306 + i * 62, 256, 54, 62)
+    g.fillStyle = '#2a302f'
+    for (const x of [360, 700]) g.fillRect(x, 640, 70, 128)
+  })
+  if (texture) texture.wrapS = THREE.RepeatWrapping
+  return texture
+}
+
 /** Two floors of hospitality behind raked glass, with the guests at it. */
 const hospitalityTexture = (): THREE.CanvasTexture | null => {
   const texture = paintTexture(2048, 640, (g) => {
@@ -290,6 +319,7 @@ function buildPitBuilding(track: TrackData): THREE.Object3D[] {
   }
   // Two ends and three links between, so it is a row of roofs and not one long pipe.
   const shell: THREE.BufferGeometry[] = []
+  const ends: THREE.BufferGeometry[] = []
   const cut = (to - from) / 3
   for (let i = 0; i < 3; i++) {
     const [a, b] = [from - 3 + i * cut + (i ? 4 : 0), from + 3 + (i + 1) * cut - (i < 2 ? 4 : 0)]
@@ -302,8 +332,11 @@ function buildPitBuilding(track: TrackData): THREE.Object3D[] {
         ),
       )
       const cap = new THREE.ShapeGeometry(shape)
+      const at = cap.getAttribute('position')
+      const uv = cap.getAttribute('uv')
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, (at.getX(k) - face(s)) / 24, at.getY(k) / 18)
       cap.rotateY(s.heading).translate(s.x, 0, s.z)
-      shell.push(cap)
+      ends.push(cap)
     }
   }
   shell.push(
@@ -352,6 +385,7 @@ function buildPitBuilding(track: TrackData): THREE.Object3D[] {
         emissive: 0x141a18,
       }),
     ),
+    add('pitEnds', mergeGeometries(ends), glowing(endTexture(), 0.55)),
     add('eaves', mergeGeometries(eaves), strip),
   ]
 }
@@ -499,8 +533,13 @@ function buildExpressway(clearance: (x: number, z: number) => number): THREE.Obj
   const path = expresswayPath()
   const { half, underside, depth } = DECK
   // Tapered soffit, edge beam, parapet, road.
+  const girders = [-0.8, -0.4, 0, 0.4, 0.8].flatMap((at) => [
+    [at * half + 1.1, underside + 1.3] as const,
+    [at * half + 0.6, underside] as const,
+    [at * half - 0.6, underside] as const,
+    [at * half - 1.1, underside + 1.3] as const,
+  ])
   const section = [
-    [-half * 0.45, underside],
     [-half, underside + 1.3],
     [-half, underside + depth + 1],
     [-half + 0.3, underside + depth + 1],
@@ -509,8 +548,8 @@ function buildExpressway(clearance: (x: number, z: number) => number): THREE.Obj
     [half - 0.3, underside + depth + 1],
     [half, underside + depth + 1],
     [half, underside + 1.3],
-    [half * 0.45, underside],
-    [-half * 0.45, underside],
+    ...girders.reverse().map(([across, y]) => [across, y] as const),
+    [-half, underside + 1.3],
   ] as const
   const parts: THREE.BufferGeometry[] = []
   const lamps: number[] = []
@@ -564,7 +603,7 @@ function buildExpressway(clearance: (x: number, z: number) => number): THREE.Obj
       roughness: 0.9,
       side: THREE.DoubleSide,
       // The circuit lights it from underneath.
-      emissive: 0x1d1b18,
+      emissive: 0x3b3833,
     }),
   )
   mesh.name = 'expressway'

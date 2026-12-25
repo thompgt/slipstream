@@ -74,12 +74,13 @@ const FRAGMENT = /* glsl */ `
     float street = up + vBase;
 
     // Bay width, floor height, frame thickness either way, room depth.
-    vec2 bay = vec2(1.6, 3.9);
-    vec2 frame = vec2(0.05, 0.42);
+    vec2 bay = vec2(1.5, 3.6);
+    vec2 frame = vec2(0.16, 0.95);
     float deep = 6.0;
-    float chance = 0.2 + 0.5 * step(0.55, hash21(vec2(floor(up / 3.9), seed * 91.0)));
-    float roomBays = 4.0;
-    if (kind == 1.0) { bay = vec2(3.1, 3.1); frame = vec2(0.75, 0.85); deep = 4.0; chance = 0.3; roomBays = 1.0; }
+    // Mostly dark by race time, but for the odd floor still at work.
+    float chance = 0.1 + 0.62 * step(0.8, hash21(vec2(floor(up / 3.6), seed * 91.0)));
+    float roomBays = 1.0 + floor(seed * 2.99);
+    if (kind == 1.0) { bay = vec2(3.1, 3.1); frame = vec2(0.75, 0.85); deep = 4.0; chance = 0.24; roomBays = 1.0; }
     if (kind == 2.0) {
       bay = street < 5.2 ? vec2(4.8, 5.2) : vec2(2.4, 4.0);
       frame = street < 5.2 ? vec2(0.12, 0.7) : vec2(0.08, 0.6);
@@ -141,8 +142,9 @@ const FRAGMENT = /* glsl */ `
       shade *= 1.0 - 0.45 * min(hit.z / size.z, 1.0);
       shade = mix(shade, 0.6, smoothstep(0.12, 0.45, coarse));
 
-      vec3 lamp = mood < 0.55 ? vec3(1.0, 0.72, 0.42) : (mood < 0.85 ? vec3(1.0, 0.9, 0.76) : vec3(0.78, 0.9, 1.0));
-      float power = 0.35 + 0.75 * fract(dice * 57.0);
+      // Narrow on purpose. Orange next to blue next to white is a quilt, not a building.
+      vec3 lamp = mix(vec3(1.0, 0.77, 0.5), vec3(1.0, 0.93, 0.82), mood);
+      float power = 0.25 + 0.6 * pow(fract(dice * 57.0), 1.6);
       if (kind == 1.0 || kind == 5.0) {
         // Blinds, drawn to a different height in every window.
         float drawn = fract(mood * 13.0);

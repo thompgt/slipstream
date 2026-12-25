@@ -20,8 +20,8 @@ import { roadMaterial } from './roadSurface'
 import { TILE_METRES } from './surfaceTexture'
 
 export const PAINT = {
-  yellow: 0xe0ac10,
-  blue: 0x15378c,
+  yellow: 0xd79400,
+  blue: 0x0f2b78,
   white: 0xd2d2cc,
   red: 0xb5251c,
   green: 0x1f6a45,

@@ -66,11 +66,16 @@ const beforeGarages = (track: TrackData, sample: TrackSample, side: number): boo
  */
 export function clearanceOf(track: TrackData): (x: number, z: number) => number {
   const { samples } = track
+  // Per side: past the pits the circuit is three times as wide on the left.
+  const reach = samples.map((s) => [outerLateral(s, -1), outerLateral(s, 1)] as const)
   return (x, z) => {
     let best = Infinity
     for (let i = 0; i < samples.length; i += 3) {
       const s = samples[i]!
-      const gap = Math.hypot(s.x - x, s.z - z) - Math.max(outerLateral(s, -1), outerLateral(s, 1))
+      const dx = x - s.x
+      const dz = z - s.z
+      const right = dx * Math.cos(s.heading) - dz * Math.sin(s.heading)
+      const gap = Math.hypot(dx, dz) - reach[i]![right < 0 ? 0 : 1]
       if (gap < best) best = gap
     }
     return best
@@ -171,8 +176,12 @@ const fenceTexture = (): THREE.CanvasTexture | null => {
 function buildWalls(track: TrackData): THREE.Object3D[] {
   const { samples } = track
   const steps = Math.floor(samples.length / WALL.stride)
+  const boards = boardTexture()
   const wallMaterial = new THREE.MeshStandardMaterial({
-    map: boardTexture(),
+    map: boards,
+    // The strings light both walls alike. The key light comes from one side only.
+    emissive: 0x6a6660,
+    emissiveMap: boards,
     roughness: 0.6,
     envMapIntensity: 0.5,
     side: THREE.DoubleSide,
@@ -481,7 +490,9 @@ function buildLamps(
   )
   const string = new THREE.InstancedMesh(
     mergeGeometries([
-      new THREE.BoxGeometry(0.05, 0.05, LAMP_SPACING + 0.3).translate(0, height, 0),
+      new THREE.CylinderGeometry(0.03, 0.03, LAMP_SPACING + 0.3, 3, 1, true)
+        .rotateX(Math.PI / 2)
+        .translate(0, height, 0),
       new THREE.BoxGeometry(0.55, 0.2, 0.85).translate(0, height - 0.12, 0),
     ]),
     new THREE.MeshStandardMaterial({ color: 0x4b5054, roughness: 0.6 }),
@@ -546,10 +557,11 @@ function buildLamps(
 
 /** A spray of leaves, several to a card. */
 const leafTexture = (): THREE.CanvasTexture | null =>
-  paintTexture(256, 256, (g) => {
+  paintTexture(512, 512, (g) => {
     const dice = random(0x1eaf)
-    g.clearRect(0, 0, 256, 256)
-    for (let i = 0; i < 520; i++) {
+    g.clearRect(0, 0, 512, 512)
+    g.scale(2, 2)
+    for (let i = 0; i < 1500; i++) {
       // Denser in the middle, so the edge of a card is a ragged one.
       const angle = dice() * Math.PI * 2
       const out = 112 * dice() ** 0.6
@@ -559,7 +571,7 @@ const leafTexture = (): THREE.CanvasTexture | null =>
       const tone = 0.5 + dice() * 0.7
       g.fillStyle = `rgb(${74 * tone},${104 * tone},${46 * tone})`
       g.beginPath()
-      g.ellipse(0, 0, 8.5, 3.6, 0, 0, Math.PI * 2)
+      g.ellipse(0, 0, 5, 2.1, 0, 0, Math.PI * 2)
       g.fill()
       g.restore()
     }
@@ -609,16 +621,16 @@ function foliage(): THREE.BufferGeometry {
   const dice = random(0x7ee5)
   const parts: THREE.BufferGeometry[] = []
   const at = new THREE.Vector3()
-  for (let i = 0; i < 62; i++) {
+  for (let i = 0; i < 46; i++) {
     const angle = i * 2.39996
-    const out = Math.sqrt((i + 0.5) / 62)
+    const out = Math.sqrt((i + 0.5) / 46)
     const lump = 0.35 * Math.sin(angle * 3) + 0.5 * (dice() - 0.5)
     at.set(
       Math.cos(angle) * out * 4.3,
       7.1 - 1.7 * out * out + lump - (i % 3 === 0 ? 0.8 : 0),
       Math.sin(angle) * out * 4.3,
     )
-    const size = 2 + dice() * 1.1
+    const size = 2.5 + dice() * 1.2
     const card = new THREE.PlaneGeometry(size, size)
     card.rotateX(-Math.PI / 2 + (dice() - 0.5) * 1.9)
     card.rotateY(dice() * Math.PI * 2)
@@ -652,10 +664,13 @@ function buildTrees(
   for (let i = 0; i < track.samples.length; i += 7) {
     const sample = track.samples[i]!
     for (const side of [-1, 1]) {
-      if (dice() > 0.62) continue
-      const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * (5 + dice() * 9))
-      if (clearance(x, z) < 3.5 || !allowed(x, z)) continue
-      places.push({ x, z, scale: 0.8 + dice() * 0.7 })
+      // Two deep, so the gaps between the near ones are filled by the far ones.
+      for (const row of [5, 15]) {
+        if (dice() > (row > 5 ? 0.2 : 0.48)) continue
+        const [x, z] = offsetPoint(sample, wallAt(sample, side) + side * (row + dice() * 8))
+        if (clearance(x, z) < 3.5 || !allowed(x, z)) continue
+        places.push({ x, z, scale: 0.8 + dice() * 0.7 })
+      }
     }
   }
 
@@ -664,18 +679,26 @@ function buildTrees(
     new THREE.MeshStandardMaterial({ color: 0x4a3d31, roughness: 0.95 }),
     places.length,
   )
-  const canopies = new THREE.InstancedMesh(
-    foliage(),
-    new THREE.MeshStandardMaterial({
-      map: leafTexture(),
-      vertexColors: true,
-      alphaTest: 0.45,
-      roughness: 0.8,
-      envMapIntensity: 0.3,
-      side: THREE.DoubleSide,
-    }),
-    places.length,
-  )
+  const leaves = new THREE.MeshStandardMaterial({
+    map: leafTexture(),
+    vertexColors: true,
+    // Thinned by the smoothing samples, not cut at a threshold, so a crown has a
+    // ragged edge at any distance.
+    alphaToCoverage: true,
+    alphaTest: 0.12,
+    roughness: 0.8,
+    envMapIntensity: 0.3,
+    side: THREE.DoubleSide,
+  })
+  // Lit by the crown's normals, whichever side of a card is showing. Three.js turns
+  // the normal round on the back of one, which left half of every crown black.
+  leaves.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\n normal = normalize(vNormal);',
+    )
+  }
+  const canopies = new THREE.InstancedMesh(foliage(), leaves, places.length)
   const up = new THREE.Vector3(0, 1, 0)
   places.forEach((tree, i) => {
     const matrix = new THREE.Matrix4().compose(

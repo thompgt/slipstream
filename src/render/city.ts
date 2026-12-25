@@ -227,6 +227,8 @@ function buildStands(
   const rise = 9.5
   const spans: [from: number, to: number, side: number][] = [
     [4735, 236, 1],
+    [256, 340, 1],
+    [412, 484, 1],
     [2170, 2430, -1],
     [4350, 4530, 1],
     [1710, 1840, 1],
@@ -253,12 +255,32 @@ function buildStands(
     }
   }
 
-  const slope = Math.hypot(depth, rise)
-  const seats = new THREE.PlaneGeometry(lengthOfOne, slope)
-    .rotateX(-Math.PI / 2)
-    .rotateY(-Math.PI / 2)
-    .rotateZ(Math.atan2(rise, depth))
-    .translate(depth / 2, 2.4 + rise / 2, 0)
+  // A row of people to each step, sitting up. Painted on a ramp instead, a crowd seen
+  // from the road is foreshortened into streaks.
+  const rows = 12
+  const seats = mergeGeometries([
+    ...Array.from({ length: rows }, (_, row) => {
+      const quad = new THREE.PlaneGeometry(lengthOfOne, 1.15)
+      const uv = quad.getAttribute('uv')
+      const from = 1 - (row + 1) / 16
+      for (let i = 0; i < uv.count; i++) uv.setY(i, from + uv.getY(i) / 16)
+      return quad
+        .rotateX(-0.25)
+        .rotateY(-Math.PI / 2)
+        .translate(((row + 0.5) / rows) * depth, 2.4 + (row / rows) * rise + 0.5, 0)
+    }),
+    // The steps behind them, in the dark of the gap between two rows.
+    (() => {
+      const ramp = new THREE.PlaneGeometry(lengthOfOne, Math.hypot(depth, rise))
+      const uv = ramp.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 1 - 61 / 1024)
+      return ramp
+        .rotateX(-Math.PI / 2)
+        .rotateY(-Math.PI / 2)
+        .rotateZ(Math.atan2(rise, depth))
+        .translate(depth / 2, 2.2 + rise / 2, 0)
+    })(),
+  ])
   const crowd = paintTexture(1024, 1024, (g) => {
     const dice = random(0xc0de)
     const [seat, row] = [1024 / 24, 1024 / 16]
@@ -314,6 +336,10 @@ function buildStands(
   const hoarding = new THREE.BoxGeometry(0.3, 2.6, lengthOfOne).translate(0, 1.3, 0)
   const people = new THREE.MeshStandardMaterial({
     map: crowd,
+    // Turned towards the road, and so towards its lamps, which light nothing by
+    // themselves out here.
+    emissive: 0x8a857c,
+    emissiveMap: crowd,
     roughness: 1,
     side: THREE.DoubleSide,
   })
@@ -328,8 +354,9 @@ function buildStands(
   const frame = new THREE.InstancedMesh(
     mergeGeometries([
       hoarding,
-      new THREE.BoxGeometry(0.3, rise + 6, 0.3).translate(depth, (rise + 6) / 2, 0),
-      new THREE.BoxGeometry(depth + 2, 0.25, lengthOfOne).translate(depth / 2, rise + 6, 0),
+      // Open to the sky, with a rail along the back.
+      new THREE.BoxGeometry(0.12, 1.1, lengthOfOne).translate(depth + 0.2, rise + 3, 0),
+      new THREE.BoxGeometry(0.3, rise + 3, 0.3).translate(depth + 0.2, (rise + 3) / 2, 0),
     ]),
     new THREE.MeshStandardMaterial({ color: 0x6c7076, roughness: 0.7, metalness: 0.3 }),
     matrices.length,
@@ -406,6 +433,13 @@ export function buildCity(track: TrackData): City {
       const s = sampleAt(track, at)
       const [x, z] = offsetPoint(s, -36)
       return { x, z, radius: 32 }
+    }),
+    // Park and promenade: nothing taller than a tree between the road and the water,
+    // or round the first corners.
+    ...[-330, -270, -210, -150, -90, -30, 30, 90, 150, 210, 270, 330, 390, 450].map((at) => {
+      const s = sampleAt(track, at)
+      const [x, z] = offsetPoint(s, 45)
+      return { x, z, radius: 62 }
     }),
   ]
   const tryBlock = (block: Block): void => {

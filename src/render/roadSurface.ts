@@ -119,7 +119,7 @@ export function roadMaterial(over = false): THREE.MeshStandardMaterial {
           float joint = max(
             stripe(mod(x + w + third * 0.5, third) - third * 0.5, 0.012),
             stripe(mod(s + length_ * 0.5, length_) - length_ * 0.5, 0.014));
-          float tone = (0.86 + 0.2 * patch_) * (0.86 + 0.28 * broad) * (1.0 - 0.45 * joint);
+          float tone = (0.86 + 0.2 * patch_) * (0.86 + 0.28 * broad) * (1.0 - 0.22 * joint);
 
           // Rubber: a broad dark band with the two wheel tracks darker inside it.
           float o = x - vAcross.z;
@@ -174,7 +174,7 @@ export function roadMaterial(over = false): THREE.MeshStandardMaterial {
           roadNormal = normalize(mix(roadNormal, vec3(0.0, 1.0, 0.0), far));
           vec3 p = vec3(vAcross.x, 0.0, vAlong.x);
           reflectedLight.directDiffuse +=
-            LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 1.05;
+            LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 0.82;
           reflectedLight.directSpecular +=
             LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.1;
         }

@@ -35,7 +35,7 @@ const LINE_WIDTH = 0.2
 const KERB_BLOCK = 1.5
 
 const COLOURS: Record<SurfaceType | 'line', number> = {
-  asphalt: 0x5d5d5c,
+  asphalt: 0x565655,
   concrete: 0x5a5853,
   kerb: 0xb03428,
   grass: 0x2c4426,
