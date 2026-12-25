@@ -312,6 +312,10 @@ slipstream/
     │   ├── people.ts           # low-polygon figures, sitting and standing
     │   ├── furniture.ts        # soft barriers, light panels, marshals
     │   ├── crossings.ts        # Raffles Boulevard: real buildings, and the two over the road
+    │   ├── civic.ts            # sector two: the monuments round the Padang, and the towers behind
+    │   ├── bridges.ts          # the river, Anderson Bridge, the Esplanade and Jubilee bridges
+    │   ├── park.ts             # race-week tents, and the stage on the Padang
+    │   ├── uplit.ts            # shapes lit from the ground, with the light baked in
     │   ├── lamps.ts            # the floodlight truss
     │   ├── trees.ts            # rain trees
     │   ├── floodlit.ts         # light from the lamps on things beside the road, per vertex
