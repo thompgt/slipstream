@@ -52,3 +52,15 @@ export const BARRIER_OFFSET = KERB_WIDTH + RUNOFF_WIDTH + BARRIER_STANDOFF
 export function barrierLateral(roadHalfWidth: number, wall: number = BARRIER_OFFSET): number {
   return roadHalfWidth + wall
 }
+
+/**
+ * Centreline to the outermost wall on one side: past the pit lane, where there is
+ * one. Everything that stands behind the circuit measures from here.
+ */
+export function outerLateral(
+  sample: { width: number; wallLeft: number; wallRight: number; pit?: { outer: number } },
+  side: number,
+): number {
+  if (side < 0 && sample.pit) return sample.pit.outer
+  return barrierLateral(sample.width, side < 0 ? sample.wallLeft : sample.wallRight)
+}

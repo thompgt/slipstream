@@ -20,6 +20,7 @@ import * as THREE from 'three'
 import { marinaBay } from '../track/circuits/marinaBay'
 import { buildCarMesh } from './carMesh'
 import { buildCity } from './city'
+import { buildPaint } from './paint'
 import { buildGridPaint, buildKerbs, buildTrackMesh } from './trackMesh'
 import { buildTrackside } from './trackside'
 
@@ -60,7 +61,12 @@ function measure(objects: THREE.Object3D[]): Cost {
 
 describe('scene budget at Marina Bay', () => {
   const track = marinaBay()
-  const road = measure([buildTrackMesh(track), buildKerbs(track), buildGridPaint(track)])
+  const road = measure([
+    buildTrackMesh(track),
+    buildPaint(track),
+    buildKerbs(track),
+    buildGridPaint(track),
+  ])
   const trackside = measure([...buildTrackside(track).objects, ...buildCity(track).objects])
   const car = measure([buildCarMesh().group])
 

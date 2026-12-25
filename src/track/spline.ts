@@ -21,6 +21,7 @@
 
 import type { Vec2 } from '../core/math'
 import { BARRIER_OFFSET } from './layout'
+import type { PitSample } from './pit'
 
 /** What a car is driving on. Each has its own grip and drag in the physics step. */
 export type SurfaceType = 'asphalt' | 'kerb' | 'gravel' | 'grass' | 'concrete'
@@ -85,6 +86,8 @@ export interface TrackSample {
   wallLeft: number
   wallRight: number
   straightMode: boolean
+  /** The pit lane beside the road here, on the left, if there is one. */
+  pit?: PitSample
 }
 
 export interface TrackData {

@@ -27,3 +27,18 @@ describe('createPacer', () => {
     expect(run(400, 2000)).toEqual([])
   })
 })
+
+describe('createPacer, told what the graphics card spent', () => {
+  const run = (card: number): (number | null)[] => {
+    const pace = createPacer(1.25)
+    return Array.from({ length: 400 }, () => pace(0.03, card)).filter((r) => r !== null)
+  }
+
+  it('leaves the picture alone when frames are late for some other reason', () => {
+    expect(run(8)).toEqual([])
+  })
+
+  it('still steps down when the card is what is slow', () => {
+    expect(run(25).length).toBeGreaterThan(0)
+  })
+})

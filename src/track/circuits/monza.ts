@@ -40,57 +40,59 @@ const PIT_STRAIGHT = 340
 
 /** The layout on its own, so tests can assert it closes. */
 export function monzaLayout(): PathBuilder {
-  return path({
-    // Start/finish, pointing up the main straight.
-    heading: 0,
-    style: { width: 6, runoffLeft: 'grass', runoffRight: 'grass' },
-  })
-    // --- main straight ---------------------------------------------------------
-    .straight(MAIN_STRAIGHT)
+  return (
+    path({
+      // Start/finish, pointing up the main straight.
+      heading: 0,
+      style: { width: 6, runoffLeft: 'grass', runoffRight: 'grass' },
+    })
+      // --- main straight ---------------------------------------------------------
+      .straight(MAIN_STRAIGHT)
 
-    // --- Variante del Rettifilo: first chicane, right then left ----------------
-    // Approached at over 340kph and taken at barely 80. The kerbs here are
-    // savage and everyone uses them anyway. It nets left, which is why the run
-    // to Curva Grande points away from the pit straight.
-    .arc(30, 55, { name: 'Rettifilo', kerbLeft: true, kerbRight: true, runoffRight: 'tarmac' })
-    .straight(30)
-    .arc(30, -75, { kerbLeft: true, kerbRight: true })
-    .straight(140, { kerbLeft: false, kerbRight: false, runoffRight: 'grass' })
+      // --- Variante del Rettifilo: first chicane, right then left ----------------
+      // Approached at over 340kph and taken at barely 80. The kerbs here are
+      // savage and everyone uses them anyway. It nets left, which is why the run
+      // to Curva Grande points away from the pit straight.
+      .arc(30, 55, { name: 'Rettifilo', kerbLeft: true, kerbRight: true, runoffRight: 'tarmac' })
+      .straight(30)
+      .arc(30, -75, { kerbLeft: true, kerbRight: true })
+      .straight(140, { kerbLeft: false, kerbRight: false, runoffRight: 'grass' })
 
-    // --- Curva Grande ----------------------------------------------------------
-    // Flat out, and long enough that the tyres are working hard by the exit.
-    .arc(420, 95, { name: 'Curva Grande', width: 6.5, runoffLeft: 'gravel' })
-    .straight(330, { runoffLeft: 'grass' })
+      // --- Curva Grande ----------------------------------------------------------
+      // Flat out, and long enough that the tyres are working hard by the exit.
+      .arc(420, 95, { name: 'Curva Grande', width: 6.5, runoffLeft: 'gravel' })
+      .straight(330, { runoffLeft: 'grass' })
 
-    // --- Variante della Roggia: left-right ------------------------------------
-    .arc(34, -55, { name: 'Roggia', kerbLeft: true, kerbRight: true })
-    .straight(40)
-    .arc(34, 25, { kerbLeft: true, kerbRight: true })
-    .straight(190, { kerbLeft: false, kerbRight: false })
+      // --- Variante della Roggia: left-right ------------------------------------
+      .arc(34, -55, { name: 'Roggia', kerbLeft: true, kerbRight: true })
+      .straight(40)
+      .arc(34, 25, { kerbLeft: true, kerbRight: true })
+      .straight(190, { kerbLeft: false, kerbRight: false })
 
-    // --- the Lesmos ------------------------------------------------------------
-    .arc(90, 90, { name: 'Lesmo 1', kerbRight: true, runoffLeft: 'gravel' })
-    .straight(120, { kerbRight: false, runoffLeft: 'grass' })
-    .arc(100, 85, { name: 'Lesmo 2', kerbRight: true, runoffLeft: 'gravel' })
+      // --- the Lesmos ------------------------------------------------------------
+      .arc(90, 90, { name: 'Lesmo 1', kerbRight: true, runoffLeft: 'gravel' })
+      .straight(120, { kerbRight: false, runoffLeft: 'grass' })
+      .arc(100, 85, { name: 'Lesmo 2', kerbRight: true, runoffLeft: 'gravel' })
 
-    // --- Serraglio, under the old banking, onto the back straight -------------
-    .straight(SERRAGLIO, { kerbRight: false, runoffLeft: 'grass' })
+      // --- Serraglio, under the old banking, onto the back straight -------------
+      .straight(SERRAGLIO, { kerbRight: false, runoffLeft: 'grass' })
 
-    // --- Variante Ascari: left, right, left ------------------------------------
-    // The best corner on the lap. Committing to the first part before you can
-    // see the exit is what separates a good lap from a tidy one.
-    .arc(48, -55, { name: 'Ascari', kerbLeft: true, kerbRight: true })
-    .arc(52, 95, { kerbLeft: true, kerbRight: true })
-    .arc(48, -80, { kerbLeft: true, kerbRight: true })
+      // --- Variante Ascari: left, right, left ------------------------------------
+      // The best corner on the lap. Committing to the first part before you can
+      // see the exit is what separates a good lap from a tidy one.
+      .arc(48, -55, { name: 'Ascari', kerbLeft: true, kerbRight: true })
+      .arc(52, 95, { kerbLeft: true, kerbRight: true })
+      .arc(48, -80, { kerbLeft: true, kerbRight: true })
 
-    // --- the run down to Parabolica -------------------------------------------
-    .straight(TO_PARABOLICA, { kerbLeft: false, kerbRight: false })
+      // --- the run down to Parabolica -------------------------------------------
+      .straight(TO_PARABOLICA, { kerbLeft: false, kerbRight: false })
 
-    // --- Parabolica ------------------------------------------------------------
-    // Long, constant, and it feeds the main straight, so a tenth lost here is
-    // paid for all the way to the first chicane.
-    .arc(155, 180, { name: 'Parabolica', width: 6.5, kerbRight: true, runoffLeft: 'gravel' })
-    .straight(PIT_STRAIGHT, { kerbRight: false, runoffLeft: 'grass' })
+      // --- Parabolica ------------------------------------------------------------
+      // Long, constant, and it feeds the main straight, so a tenth lost here is
+      // paid for all the way to the first chicane.
+      .arc(155, 180, { name: 'Parabolica', width: 6.5, kerbRight: true, runoffLeft: 'gravel' })
+      .straight(PIT_STRAIGHT, { kerbRight: false, runoffLeft: 'grass' })
+  )
 }
 
 export function monza(): TrackData {

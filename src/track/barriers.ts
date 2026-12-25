@@ -14,13 +14,14 @@
  * the collision solver can resolve in closed form against a flat test wall in
  * Node.
  *
- * Note there is no gap anywhere. Real circuits have pit entries and marshal
- * gates; Monza as authored does not, and inventing openings the renderer does
- * not draw would give the car somewhere to escape that the player cannot see.
+ * The only gaps are the two ends of the pit lane, where the circuit has one, and
+ * the renderer draws both. Anywhere else an opening would give the car somewhere
+ * to escape that the player cannot see.
  */
 
 import type { SurfaceContact, SurfaceQuery, WallContact, WallQuery } from '../core/world'
 import { barrierLateral } from './layout'
+import type { PitSample } from './pit'
 import { createTrackPosition, locate, surfaceDrag, surfaceGrip, type TrackIndex } from './query'
 
 /**
@@ -38,8 +39,11 @@ export function createWallQuery(index: TrackIndex): WallQuery {
 
     const wall = where.lateralOffset < 0 ? where.wallLeft : where.wallRight
     const limit = barrierLateral(where.width, wall)
-    const depth = Math.abs(where.lateralOffset) + radius - limit
-    if (depth <= 0) return false
+    const pit = where.lateralOffset < 0 ? index.track.samples[where.sampleIndex]!.pit : undefined
+    const depth = pit
+      ? pitDepth(pit, limit, -where.lateralOffset, radius)
+      : Math.abs(where.lateralOffset) + radius - limit
+    if (depth === 0 || (!pit && depth < 0)) return false
 
     // Which wall. Zero counts as the right-hand one, which is arbitrary and
     // unreachable — a car exactly on the centreline is not 15m past a barrier.
@@ -48,11 +52,29 @@ export function createWallQuery(index: TrackIndex): WallQuery {
     // Right of the road is (cos h, -sin h), matching `rightOf` in the mesh
     // builders. The outward normal points back across the track, so it is the
     // inward one: negate the side.
-    out.depth = depth
-    out.normalX = -side * Math.cos(where.heading)
-    out.normalZ = side * Math.sin(where.heading)
+    // Negative only from the pit lane, where the wall is on the car's other side.
+    const push = depth < 0 ? -side : side
+    out.depth = Math.abs(depth)
+    out.normalX = -push * Math.cos(where.heading)
+    out.normalZ = push * Math.sin(where.heading)
     return true
   }
+}
+
+/**
+ * How far into a wall a car is, beside the pit lane: positive to be pushed back
+ * towards the road, negative to be pushed away from it, zero when it is clear.
+ *
+ * @param face Centreline to the road side of the pit wall, m.
+ * @param out How far left of the centreline the car is, m.
+ */
+function pitDepth(pit: PitSample, face: number, out: number, radius: number): number {
+  if (pit.walled) {
+    // Whichever side of the wall's middle the car is on is the side it came from.
+    if (out < (face + pit.inner) / 2) return Math.max(out + radius - face, 0)
+    if (out - radius < pit.inner) return out - radius - pit.inner
+  }
+  return Math.max(out + radius - pit.outer, 0)
 }
 
 /**

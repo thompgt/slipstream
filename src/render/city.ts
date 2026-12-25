@@ -18,7 +18,9 @@ import type { LonLat } from '../track/survey'
 import type { TrackData } from '../track/spline'
 import { paintTexture } from './canvas'
 import { buildBlocks, FACADE, massing, type Block } from './facade'
+import { buildPits, expresswayPath } from './pits'
 import { random } from './random'
+import { sampleAt } from './paint'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
 
 /** The shoreline of the bay, traced coarsely. */
@@ -39,6 +41,20 @@ const BAY: readonly LonLat[] = [
   [103.85438, 1.28597],
   [103.85425, 1.28669],
   [103.85468, 1.28903],
+]
+
+/** The Kallang Basin, east of the start straight, behind the grandstand. */
+const BASIN: readonly LonLat[] = [
+  [103.86505, 1.2887],
+  [103.86488, 1.2905],
+  [103.8647, 1.292],
+  [103.86445, 1.2936],
+  [103.86432, 1.2945],
+  [103.8641, 1.2954],
+  [103.8655, 1.2966],
+  [103.8722, 1.2966],
+  [103.8722, 1.2872],
+  [103.8657, 1.2882],
 ]
 
 export const LANDMARKS = {
@@ -207,10 +223,12 @@ function buildStands(
   clearance: (x: number, z: number) => number,
 ): THREE.InstancedMesh[] {
   const lengthOfOne = 12
-  const depth = 10
-  const rise = 7.5
+  const depth = 14
+  const rise = 9.5
   const spans: [from: number, to: number, side: number][] = [
-    [4790, 230, 1],
+    [4735, 236, 1],
+    [256, 340, 1],
+    [412, 484, 1],
     [2170, 2430, -1],
     [4350, 4530, 1],
     [1710, 1840, 1],
@@ -223,7 +241,7 @@ function buildStands(
     for (let d = 0; d < span; d += lengthOfOne) {
       const index = Math.round((((from + d) % track.length) / track.length) * track.samples.length)
       const sample = track.samples[index % track.samples.length]!
-      const lateral = sample.width + (side < 0 ? sample.wallLeft : sample.wallRight) + 3
+      const lateral = sample.width + (side < 0 ? sample.wallLeft : sample.wallRight) + 2.6
       const [backX, backZ] = offsetPoint(sample, side * (lateral + depth))
       if (clearance(backX, backZ) < depth) continue
       const [x, z] = offsetPoint(sample, side * lateral)
@@ -237,12 +255,32 @@ function buildStands(
     }
   }
 
-  const slope = Math.hypot(depth, rise)
-  const seats = new THREE.PlaneGeometry(lengthOfOne, slope)
-    .rotateX(-Math.PI / 2)
-    .rotateY(-Math.PI / 2)
-    .rotateZ(Math.atan2(rise, depth))
-    .translate(depth / 2, 1.8 + rise / 2, 0)
+  // A row of people to each step, sitting up. Painted on a ramp instead, a crowd seen
+  // from the road is foreshortened into streaks.
+  const rows = 12
+  const seats = mergeGeometries([
+    ...Array.from({ length: rows }, (_, row) => {
+      const quad = new THREE.PlaneGeometry(lengthOfOne, 1.15)
+      const uv = quad.getAttribute('uv')
+      const from = 1 - (row + 1) / 16
+      for (let i = 0; i < uv.count; i++) uv.setY(i, from + uv.getY(i) / 16)
+      return quad
+        .rotateX(-0.25)
+        .rotateY(-Math.PI / 2)
+        .translate(((row + 0.5) / rows) * depth, 2.4 + (row / rows) * rise + 0.5, 0)
+    }),
+    // The steps behind them, in the dark of the gap between two rows.
+    (() => {
+      const ramp = new THREE.PlaneGeometry(lengthOfOne, Math.hypot(depth, rise))
+      const uv = ramp.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 1 - 61 / 1024)
+      return ramp
+        .rotateX(-Math.PI / 2)
+        .rotateY(-Math.PI / 2)
+        .rotateZ(Math.atan2(rise, depth))
+        .translate(depth / 2, 2.2 + rise / 2, 0)
+    })(),
+  ])
   const crowd = paintTexture(1024, 1024, (g) => {
     const dice = random(0xc0de)
     const [seat, row] = [1024 / 24, 1024 / 16]
@@ -255,7 +293,7 @@ function buildStands(
       g.fillRect(0, top + row - 6, 1024, 6)
       for (let i = 0; i < 24; i++) {
         const x = (i + 0.5) * seat + (dice() - 0.5) * 7
-        const light = 0.35 + dice() * 0.55
+        const light = 0.7 + dice() * 0.5
         const tint = (r: number, b: number, c: number): string =>
           `rgb(${r * light},${b * light},${c * light})`
         g.fillStyle = tint(60, 66, 78)
@@ -265,13 +303,13 @@ function buildStands(
         // A Ferrari crowd, mostly.
         const shirt = dice()
         g.fillStyle =
-          shirt < 0.4
-            ? tint(168, 18, 22)
+          shirt < 0.36
+            ? tint(214, 34, 24)
             : shirt < 0.62
-              ? tint(190, 186, 178)
+              ? tint(214, 210, 200)
               : shirt < 0.82
                 ? tint(38, 42, 52)
-                : tint(70, 92, 130)
+                : tint(232, 126, 28)
         g.beginPath()
         g.ellipse(x, top + 48 + sit, 15, 20, 0, Math.PI, 0)
         g.lineTo(x + 14, top + row - 6)
@@ -295,8 +333,13 @@ function buildStands(
     }
   })
   if (crowd) crowd.wrapS = THREE.RepeatWrapping
+  const hoarding = new THREE.BoxGeometry(0.3, 2.6, lengthOfOne).translate(0, 1.3, 0)
   const people = new THREE.MeshStandardMaterial({
     map: crowd,
+    // Turned towards the road, and so towards its lamps, which light nothing by
+    // themselves out here.
+    emissive: 0x8a857c,
+    emissiveMap: crowd,
     roughness: 1,
     side: THREE.DoubleSide,
   })
@@ -310,9 +353,10 @@ function buildStands(
   const seating = new THREE.InstancedMesh(seats, people, matrices.length)
   const frame = new THREE.InstancedMesh(
     mergeGeometries([
-      new THREE.BoxGeometry(0.3, 1.8, lengthOfOne).translate(0, 0.9, 0),
-      new THREE.BoxGeometry(0.3, rise + 6, 0.3).translate(depth, (rise + 6) / 2, 0),
-      new THREE.BoxGeometry(depth + 2, 0.25, lengthOfOne).translate(depth / 2, rise + 6, 0),
+      hoarding,
+      // Open to the sky, with a rail along the back.
+      new THREE.BoxGeometry(0.12, 1.1, lengthOfOne).translate(depth + 0.2, rise + 3, 0),
+      new THREE.BoxGeometry(0.3, rise + 3, 0.3).translate(depth + 0.2, (rise + 3) / 2, 0),
     ]),
     new THREE.MeshStandardMaterial({ color: 0x6c7076, roughness: 0.7, metalness: 0.3 }),
     matrices.length,
@@ -325,30 +369,6 @@ function buildStands(
   frame.name = 'stands'
   for (const mesh of [seating, frame]) mesh.frustumCulled = false
   return [seating, frame]
-}
-
-/** The truss over the start line. */
-function buildGantry(track: TrackData): THREE.Mesh {
-  const start = track.samples[0]!
-  const half = start.width + Math.max(start.wallLeft, start.wallRight) + 0.8
-  const parts = [
-    new THREE.BoxGeometry(half * 2, 1.1, 0.5).translate(0, 7, 0),
-    new THREE.BoxGeometry(0.5, 7.5, 0.5).translate(-half, 3.75, 0),
-    new THREE.BoxGeometry(0.5, 7.5, 0.5).translate(half, 3.75, 0),
-  ].map((part) => lit(part, 0x9aa0a8, 0.35))
-  for (let i = 0; i < 5; i++) {
-    parts.push(
-      lit(new THREE.BoxGeometry(0.5, 0.5, 0.1).translate((i - 2) * 1.1, 6.9, -0.3), 0xff1a10, 2.4),
-    )
-  }
-  const mesh = new THREE.Mesh(
-    mergeGeometries(
-      parts.map((part) => part.rotateY(start.heading).translate(start.x, 0, start.z)),
-    ),
-    new THREE.MeshBasicMaterial({ vertexColors: true }),
-  )
-  mesh.name = 'startGantry'
-  return mesh
 }
 
 /** Anderson Bridge: three white steel arches the road runs between. */
@@ -391,7 +411,9 @@ function insidePolygon(polygon: { x: number; z: number }[], x: number, z: number
 export function buildCity(track: TrackData): City {
   const clearance = clearanceOf(track)
   const bay = BAY.map((at) => marinaBayPlace(at))
-  const isWater = (x: number, z: number): boolean => insidePolygon(bay, x, z)
+  const basin = BASIN.map((at) => marinaBayPlace(at))
+  const isWater = (x: number, z: number): boolean =>
+    insidePolygon(bay, x, z) || insidePolygon(basin, x, z)
 
   const dice = random(0x5196)
   const blocks: Block[] = []
@@ -405,6 +427,20 @@ export function buildCity(track: TrackData): City {
     { ...marinaBayPlace(LANDMARKS.fullerton), radius: 75 },
     { ...marinaBayPlace(LANDMARKS.gallery), radius: 95 },
     { ...marinaBayPlace(LANDMARKS.padang), radius: 100 },
+    ...expresswayPath().map(({ x, z }) => ({ x, z, radius: 24 })),
+    // The pit building.
+    ...[-180, -140, -100, -60, -20, 20, 60, 100, 140].map((at) => {
+      const s = sampleAt(track, at)
+      const [x, z] = offsetPoint(s, -36)
+      return { x, z, radius: 32 }
+    }),
+    // Park and promenade: nothing taller than a tree between the road and the water,
+    // or round the first corners.
+    ...[-330, -270, -210, -150, -90, -30, 30, 90, 150, 210, 270, 330, 390, 450].map((at) => {
+      const s = sampleAt(track, at)
+      const [x, z] = offsetPoint(s, 45)
+      return { x, z, radius: 62 }
+    }),
   ]
   const tryBlock = (block: Block): void => {
     const reach = Math.hypot(block.width, block.depth) / 2
@@ -425,23 +461,6 @@ export function buildCity(track: TrackData): City {
       if (gap < reach * 0.75 + Math.hypot(other.width, other.depth) * 0.375) return
     }
     blocks.push(block)
-  }
-
-  // The pit building, down the inside of the main straight.
-  for (let d = -110; d <= 170; d += 28) {
-    const index = Math.round(((d + track.length) % track.length) / track.spacing)
-    const sample = track.samples[index % track.samples.length]!
-    const [x, z] = offsetPoint(sample, -(sample.width + sample.wallLeft + 24))
-    if (clearance(x, z) < 12) continue
-    blocks.push({
-      x,
-      z,
-      width: 18,
-      depth: 28,
-      height: 15,
-      heading: sample.heading,
-      facade: FACADE.pit,
-    })
   }
 
   // Street frontage first, so the canyon is built before the filler behind it.
@@ -485,9 +504,11 @@ export function buildCity(track: TrackData): City {
   blocks.push({ ...stamford, width: 44, depth: 44, height: 226, heading: 0.4 })
   const landmarks = buildLandmarks(blocks)
 
-  const shape = new THREE.Shape(bay.map(({ x, z }) => new THREE.Vector2(x, -z)))
+  const shapes = [bay, basin].map(
+    (shore) => new THREE.Shape(shore.map(({ x, z }) => new THREE.Vector2(x, -z))),
+  )
   const water = new THREE.Mesh(
-    new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
+    new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x070c14, roughness: 0.16, metalness: 0.2 }),
   )
   water.position.y = -0.1
@@ -510,7 +531,7 @@ export function buildCity(track: TrackData): City {
     landmarks,
     water,
     ...stands,
-    buildGantry(track),
+    ...buildPits(track, clearance),
     buildBridge(track),
   ]
   return { objects, isTaken, dispose: () => disposeAll(objects) }

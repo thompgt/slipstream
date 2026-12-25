@@ -12,8 +12,10 @@
  * the road ran straight on, which is wrong by a little and never noticed.
  */
 
-/** Metres between lamps. */
-export const LAMP_SPACING = 28
+/** Metres between lamps. They hang in a string, close enough to light the road evenly. */
+export const LAMP_SPACING = 7
+/** Metres between the masts that hold the string up. */
+export const MAST_SPACING = 28
 /** Underside of the lamp, m above the road. */
 export const LAMP_HEIGHT = 10.36
 /** How far in from the face of the wall a lamp hangs, m. */
@@ -29,16 +31,16 @@ export const LAMP_GLSL = /* glsl */ `
     return 1.0 - smoothstep(from, to, x);
   }
 
-  // Light arriving from the three nearest lamps. About 1 directly under one.
+  // Light arriving from the string overhead, as if it were one long tube, and from
+  // the weaker one on the far side. Closed form: seven metres apart and ten up, no
+  // one lamp has a pool of its own. About 1 directly underneath.
   float lampPool(vec3 p, vec3 n, float lampAcross) {
-    float nearest = floor(p.z / LAMP_SPACING + 0.5);
-    float total = 0.0;
-    for (int i = -1; i <= 1; i++) {
-      vec3 toLamp = vec3(lampAcross, LAMP_HEIGHT, (nearest + float(i)) * LAMP_SPACING) - p;
-      float d2 = dot(toLamp, toLamp);
-      total += max(dot(n, toLamp), 0.0) / (d2 * sqrt(d2));
-    }
-    return total * LAMP_HEIGHT * LAMP_HEIGHT;
+    vec2 near_ = vec2(lampAcross, LAMP_HEIGHT) - p.xy;
+    vec2 far_ = vec2(-lampAcross, LAMP_HEIGHT) - p.xy;
+    float beat = 1.0 + 0.05 * cos(p.z * 6.2832 / LAMP_SPACING);
+    return LAMP_HEIGHT * (
+      beat * max(dot(n.xy, near_), 0.0) / dot(near_, near_)
+      + 0.55 * max(dot(n.xy, far_), 0.0) / dot(far_, far_));
   }
 
   // The sheen of a rough surface. The lamps that matter are the ones around the
@@ -69,8 +71,8 @@ export const LAMP_GLSL = /* glsl */ `
     float along = abs(fract(hit.z / LAMP_SPACING + 0.5) - 0.5) * LAMP_SPACING;
     // Softer the further off the lamp is, or distant ones break into sparkle.
     float soft = 0.35 + t * 0.03;
-    float bar = falling(1.5, 1.5 + soft, along)
-      * falling(0.7, 0.7 + soft, abs(abs(hit.x) - abs(lampAcross)));
+    float bar = falling(0.6, 0.6 + soft, along)
+      * falling(0.4, 0.4 + soft, abs(abs(hit.x) - abs(lampAcross)));
     return bar * (0.05 + 0.95 * pow(1.0 - max(dot(n, toEye), 0.0), 5.0)) * falling(30.0, 90.0, t);
   }
 `

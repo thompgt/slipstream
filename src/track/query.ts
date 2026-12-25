@@ -243,6 +243,7 @@ function surfaceFor(sample: TrackSample, lateral: number): SurfaceType {
   if (distance <= sample.width) return 'asphalt'
 
   const onLeft = lateral < 0
+  if (onLeft && sample.pit && distance >= sample.pit.inner) return 'asphalt'
   const kerbed = onLeft ? sample.kerbLeft : sample.kerbRight
   if (kerbed && distance <= sample.width + KERB_WIDTH) return 'kerb'
 
