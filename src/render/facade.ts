@@ -10,6 +10,7 @@
 
 import * as THREE from 'three'
 import { NOISE_GLSL } from './lampLight'
+import { inPieces } from './pieces'
 
 /** What kind of wall a box wears. The numbers are read by the shader. */
 export const FACADE = {
@@ -58,7 +59,7 @@ const VERTEX = /* glsl */ `
       dot(seen, normalize((place * vec4(acrossWall, 0.0)).xyz)),
       seen.y,
       -dot(seen, normalize((place * vec4(normal, 0.0)).xyz)));
-    vStyle = vec3(style, abs(normal.y));
+    vStyle = vec4(style.xy, abs(normal.y), style.z);
     vBase = instanceMatrix[3].y;
   }
 `
@@ -78,7 +79,7 @@ const FRAGMENT = /* glsl */ `
     vec2 frame = vec2(0.16, 0.95);
     float deep = 6.0;
     // Mostly dark by race time, but for the odd floor still at work.
-    float chance = 0.1 + 0.62 * step(0.8, hash21(vec2(floor(up / 3.6), seed * 91.0)));
+    float chance = 0.2 + 0.55 * step(0.8, hash21(vec2(floor(up / 3.6), seed * 91.0)));
     float roomBays = 1.0 + floor(seed * 2.99);
     if (kind == 1.0) { bay = vec2(3.1, 3.1); frame = vec2(0.75, 0.85); deep = 4.0; chance = 0.24; roomBays = 1.0; }
     if (kind == 2.0) {
@@ -172,13 +173,22 @@ const FRAGMENT = /* glsl */ `
       }
     }
     // The circuit's own light, spilling up the front of whatever stands beside it.
-    roomLight += diffuseColor.rgb * vec3(1.0, 0.94, 0.85) * 0.75 * exp(-max(street, 0.0) / 13.0);
+    // The floodlights are aimed at the road: a street back, or six floors up, there is
+    // only the glow of the city, and a wall is a dark shape with lit windows in it.
+    float spill = vStyle.w * exp(-max(street - 5.0, 0.0) / 15.0);
+    roomLight += diffuseColor.rgb * vec3(0.97, 0.985, 1.0) * 0.55 * spill;
+    roomLight += diffuseColor.rgb * vec3(0.9, 0.62, 0.4) * 0.07 * exp(-max(street, 0.0) / 30.0);
+    diffuseColor.rgb *= 0.13 + 0.6 * spill;
   } else {
-    diffuseColor.rgb *= 0.35;
+    diffuseColor.rgb *= 0.1;
   }
 `
 
-export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
+/** @param clearance How far a point is outside the circuit, m: its light fades with that. */
+export function buildBlocks(
+  blocks: Block[],
+  clearance: (x: number, z: number) => number,
+): THREE.InstancedMesh[] {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0 })
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -186,10 +196,10 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
         '#include <common>',
         /* glsl */ `
         #include <common>
-        attribute vec2 style;
+        attribute vec3 style;
         varying vec4 vWall;
         varying vec3 vSight;
-        varying vec3 vStyle;
+        varying vec4 vStyle;
         varying float vBase;
         `,
       )
@@ -201,7 +211,7 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
         #include <common>
         varying vec4 vWall;
         varying vec3 vSight;
-        varying vec3 vStyle;
+        varying vec4 vStyle;
         varying float vBase;
         ${NOISE_GLSL}
         `,
@@ -224,7 +234,7 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
   geometry.clearGroups()
   geometry.setIndex(faces)
   const mesh = new THREE.InstancedMesh(geometry, material, blocks.length)
-  const styles = new Float32Array(blocks.length * 2)
+  const styles = new Float32Array(blocks.length * 3)
   const up = new THREE.Vector3(0, 1, 0)
   const colour = new THREE.Color()
   /** Painted concrete, stone, brick and cladding. Nothing brighter than it is. */
@@ -232,7 +242,9 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
   blocks.forEach((block, i) => {
     // From where it stands, so a building keeps its look if others come and go.
     const seed = Math.abs(Math.sin(block.x * 12.9 + block.z * 78.2) * 43758.5) % 1
-    styles.set([seed, block.facade ?? FACADE.glass], i * 2)
+    const gap = clearance(block.x, block.z) - Math.hypot(block.width, block.depth) / 2
+    const spill = Math.exp(-Math.max(gap, 0) / 26)
+    styles.set([seed, block.facade ?? FACADE.glass, spill], i * 3)
     mesh.setColorAt(i, colour.setHex(walls[Math.floor(seed * walls.length)]!))
     mesh.setMatrixAt(
       i,
@@ -243,10 +255,9 @@ export function buildBlocks(blocks: Block[]): THREE.InstancedMesh {
       ),
     )
   })
-  geometry.setAttribute('style', new THREE.InstancedBufferAttribute(styles, 2))
+  geometry.setAttribute('style', new THREE.InstancedBufferAttribute(styles, 3))
   mesh.name = 'buildings'
-  mesh.frustumCulled = false
-  return mesh
+  return inPieces(mesh, { square: 1200 })
 }
 
 /**

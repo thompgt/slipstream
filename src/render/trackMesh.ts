@@ -35,8 +35,8 @@ const LINE_WIDTH = 0.2
 const KERB_BLOCK = 1.5
 
 const COLOURS: Record<SurfaceType | 'line', number> = {
-  asphalt: 0x565655,
-  concrete: 0x5a5853,
+  asphalt: 0x474645,
+  concrete: 0x5b5a57,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
@@ -78,9 +78,9 @@ const runoffLift = (kind: TrackSample['runoffLeft']): number =>
   kind === 'gravel' ? LIFT.gravel : kind === 'grass' ? LIFT.grass : LIFT.concrete
 
 /**
- * The nine bands across the road at one sample, left to right.
+ * The seven bands across the road at one sample, left to right.
  *
- * Always nine, even where there is no kerb — a constant stride is what lets the
+ * Always seven, even where there is no kerb — a constant stride is what lets the
  * index buffer be built by arithmetic rather than bookkeeping, and a kerb-less
  * sample simply paints its kerb band the colour of the run-off behind it.
  */
@@ -103,12 +103,10 @@ function bandsAt(sample: TrackSample, bands: Band[]): Band[] {
   bands[1] = { from: -outer, to: -w, colour: leftRunoff, lift: runoffLift(sample.runoffLeft) }
   bands[2] = { from: -w, to: -w + LINE_WIDTH, colour: line, lift: 0 }
   const inner = w - LINE_WIDTH
-  bands[3] = { from: -inner, to: -w * 0.45, colour: road, lift: 0 }
-  bands[4] = { from: -w * 0.45, to: w * 0.45, colour: road, lift: 0 }
-  bands[5] = { from: w * 0.45, to: inner, colour: road, lift: 0 }
-  bands[6] = { from: w - LINE_WIDTH, to: w, colour: line, lift: 0 }
-  bands[7] = { from: w, to: outer, colour: rightRunoff, lift: runoffLift(sample.runoffRight) }
-  bands[8] = {
+  bands[3] = { from: -inner, to: inner, colour: road, lift: 0 }
+  bands[4] = { from: w - LINE_WIDTH, to: w, colour: line, lift: 0 }
+  bands[5] = { from: w, to: outer, colour: rightRunoff, lift: runoffLift(sample.runoffRight) }
+  bands[6] = {
     from: outer,
     to: Math.max(w + sample.wallRight + 0.2, outer),
     colour: rightRunoff,
@@ -118,10 +116,10 @@ function bandsAt(sample: TrackSample, bands: Band[]): Band[] {
   return bands
 }
 
-export const BANDS = 9
+export const BANDS = 7
 export const VERTICES_PER_SAMPLE = BANDS * 2
-/** Samples per culled piece of road, about 160m. */
-const CHUNK = 80
+/** Samples per culled piece of road, about 480m. */
+const CHUNK = 240
 export function buildTrackMesh(track: TrackData): THREE.Group {
   const samples = track.samples
   const count = samples.length
@@ -134,7 +132,7 @@ export function buildTrackMesh(track: TrackData): THREE.Group {
    * identical at both ends — and breaks the grain UV, which is not: v runs from
    * zero to a few hundred and the wrap segment would interpolate all of it
    * backwards inside a single two-metre quad, painting a compressed smear of the
-   * whole texture across the start line. The duplicate row costs eighteen
+   * whole texture across the start line. The duplicate row costs fourteen
    * vertices and no triangles.
    */
   const rows = count + 1
