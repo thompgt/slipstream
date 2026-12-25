@@ -402,10 +402,18 @@ const room = (s: TrackSample, side: number): number =>
     : Infinity
 
 /** Where the road runs through park or along a planted verge, m from the line. */
-const LAWNS: readonly (readonly [from: number, to: number])[] = [
+const LAWNS: readonly (readonly [from: number, to: number, side?: number])[] = [
   [496, 1236],
   [1264, 1366],
   [1424, 1700],
+  // The memorial park, the Padang, the cathedral and the park by the water.
+  [1716, 1856, 1],
+  [1924, 2030],
+  [2120, 2286, 1],
+  [2136, 2484, -1],
+  [2484, 2690, -1],
+  [2676, 2770],
+  [3250, 3440],
 ]
 
 /** Grass behind the footpath, lit from the road and fading out of reach of it. */
@@ -420,8 +428,8 @@ function buildLawn(track: TrackData): THREE.Mesh {
     [18, 0.42],
     [34, 0.13],
   ] as const
-  for (const [from, to] of LAWNS) {
-    for (const side of [-1, 1]) {
+  for (const [from, to, only] of LAWNS) {
+    for (const side of only ? [only] : [-1, 1]) {
       const first = positions.length / 3
       const count = Math.floor((to - from) / 4)
       for (let i = 0; i <= count; i++) {
@@ -499,7 +507,7 @@ function ribbon(): {
 }
 
 /** Where the car has to be slowed from speed, m from the line. */
-const BRAKING_POINTS = [262, 1640, 2466, 2882, 3448, 4204]
+const BRAKING_POINTS = [262, 1640, 1860, 2466, 2882, 3448, 4204]
 
 /** 150, 100 and 50 boards: the only reference a driver has for a braking point. */
 function buildBrakingBoards(track: TrackData): THREE.Mesh {

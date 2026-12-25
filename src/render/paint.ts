@@ -89,6 +89,18 @@ const field = (from: number, to: number, left: Edge, right: Edge): Strip[] => [
   line(from, to, mix(left, right, 0.6), 0.14, PAINT.white),
 ]
 
+/** The sliver of ground between the kerb and the wall inside a corner. */
+const inner = (from: number, to: number, side: 1 | -1): Strip =>
+  side > 0
+    ? { from, to, left: kerbRight, right: shift(wallRight, -0.12), colour: PAINT.yellow }
+    : {
+        from,
+        to,
+        left: shift((s) => -outerLateral(s, -1), 0.12),
+        right: kerbLeft,
+        colour: PAINT.yellow,
+      }
+
 function strips(): Strip[] {
   const [firstGarage, lastGarage] = MARINA_BAY_GARAGES
   const fast: Edge = shift(pitInner, -4.6)
@@ -161,6 +173,31 @@ function strips(): Strip[] {
       right: kerbLeft,
       colour: PAINT.yellow,
     },
+    // --- sector two -----------------------------------------------------------
+    // Outside each corner a field, inside it a strip of yellow behind the kerb.
+    ...field(
+      1846,
+      1948,
+      shift((s) => -outerLateral(s, -1), 0.5),
+      shift(kerbLeft, -0.4),
+    ),
+    inner(1854, 1912, 1),
+    ...field(2034, 2168, shift(kerbRight, 0.4), shift(wallRight, -0.5)),
+    inner(2024, 2132, -1),
+    ...field(2472, 2612, shift(kerbRight, 0.4), shift(wallRight, -0.5)),
+    inner(2466, 2570, -1),
+    inner(2648, 2682, 1),
+    inner(2690, 2746, -1),
+    { from: 2690, to: 2776, left: kerbRight, right: shift(wallRight, -0.12), colour: PAINT.blue },
+    ...field(2896, 3026, shift(kerbRight, 0.4), shift(wallRight, -0.5)),
+    inner(2886, 2986, -1),
+    ...field(
+      3442,
+      3536,
+      shift((s) => -outerLateral(s, -1), 0.5),
+      shift(kerbLeft, -0.4),
+    ),
+    inner(3448, 3512, 1),
     // The last corner, outside: yellow, the way the straight goes on to be.
     { from: -292, to: -216, left: kerbRight, right: shift(wallRight, -0.6), colour: PAINT.yellow },
     { from: -372, to: -322, left: pitOuter, right: kerbLeft, colour: PAINT.blue },

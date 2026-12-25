@@ -40,6 +40,8 @@ const SPANS: readonly (readonly [from: number, to: number, side: number])[] = [
   [4350, 4530, 1],
   [1710, 1840, 1],
   [3540, 3680, 1],
+  // Empress, on the lawn before the bridge.
+  [2694, 2748, 1],
 ]
 
 interface Seat {

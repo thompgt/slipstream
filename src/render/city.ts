@@ -17,16 +17,19 @@ import { marinaBayPlace } from '../track/circuits/marinaBay'
 import type { LonLat } from '../track/survey'
 import type { TrackData } from '../track/spline'
 import { buildBlocks, FACADE, massing, type Block } from './facade'
+import { buildBridges, RIVER } from './bridges'
+import { buildCivic, CIVIC_BLOCKS, CIVIC_GROUND, inCivic } from './civic'
 import { boulevardBlocks, buildCrossings } from './crossings'
 import { buildFurniture } from './furniture'
 import { clock } from './people'
+import { buildPark } from './park'
 import { buildPits, expresswayPath } from './pits'
 import { random } from './random'
 import { sampleAt } from './paint'
 import { buildStands } from './stands'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
 
-/** The shoreline of the bay, traced coarsely. */
+/** The shoreline of the bay, traced coarsely. `RIVER` carries on from the end of it. */
 const BAY: readonly LonLat[] = [
   [103.85474, 1.29015],
   [103.85564, 1.29029],
@@ -42,8 +45,6 @@ const BAY: readonly LonLat[] = [
   [103.85731, 1.28076],
   [103.85551, 1.28363],
   [103.85438, 1.28597],
-  [103.85425, 1.28669],
-  [103.85468, 1.28903],
 ]
 
 /** The Kallang Basin, east of the start straight, behind the grandstand. */
@@ -69,17 +70,8 @@ export const LANDMARKS = {
   ],
   flyer: [103.8631, 1.2893],
   artScience: [103.8593, 1.2862],
-  esplanade: [
-    [103.8553, 1.29055],
-    [103.8562, 1.29035],
-  ],
-  fullerton: [103.853, 1.2857],
-  gallery: [103.8515, 1.2904],
-  stamford: [103.8533, 1.29345],
   /** Middle of the financial district, where the tall towers are. */
   downtown: [103.851, 1.2835],
-  /** The Padang: a cricket field, and the one open space on the lap. */
-  padang: [103.8527, 1.2901],
 } as const
 
 export interface City {
@@ -94,25 +86,16 @@ export interface City {
 }
 
 /** Bake a colour, and a little shape, into a part that will be merged unlit. */
-function lit(
-  source: THREE.BufferGeometry,
-  hex: number,
-  strength = 1,
-  /** 0..1, how much each triangle's brightness varies: panels catching the light. */
-  facets = 0,
-): THREE.BufferGeometry {
-  const dice = random(0xface)
+function lit(source: THREE.BufferGeometry, hex: number, strength = 1): THREE.BufferGeometry {
   const part = source.index ? source.toNonIndexed() : source
   part.deleteAttribute('uv')
   part.computeVertexNormals()
   const normal = part.getAttribute('normal')
   const colour = new THREE.Color(hex)
   const colours = new Float32Array(normal.count * 3)
-  let panel = 1
   for (let i = 0; i < normal.count; i++) {
     // Uplighting: brightest where the surface faces down and to one side.
-    if (i % 3 === 0) panel = 1 - facets * dice()
-    const shade = panel * (0.6 + 0.25 * normal.getX(i) - 0.15 * normal.getY(i))
+    const shade = 0.6 + 0.25 * normal.getX(i) - 0.15 * normal.getY(i)
     colours[i * 3] = colour.r * strength * shade
     colours[i * 3 + 1] = colour.g * strength * shade
     colours[i * 3 + 2] = colour.b * strength * shade
@@ -191,63 +174,12 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
     parts.push(lit(petal, 0xf0f2f6, 0.75))
   }
 
-  // --- Esplanade: two spiked shells --------------------------------------------
-  for (const at of LANDMARKS.esplanade) {
-    const { x, z } = marinaBayPlace(at)
-    const shell = new THREE.IcosahedronGeometry(1, 9).scale(33, 25, 26).translate(x, 2, z)
-    parts.push(lit(shell, 0xd9b98a, 0.55, 0.85))
-  }
-
-  // --- National Gallery and its dome -------------------------------------------
-  const gallery = marinaBayPlace(LANDMARKS.gallery)
-  blocks.push({ ...gallery, width: 60, depth: 130, height: 24, heading: 0, facade: FACADE.flats })
-  parts.push(
-    lit(
-      new THREE.SphereGeometry(13, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)
-        .scale(1, 1.25, 1)
-        .translate(gallery.x, 27, gallery.z - 25),
-      0x79c0a8,
-      0.6,
-    ),
-  )
-
-  // --- Fullerton Hotel: warm, square and solid ---------------------------------
-  const fullerton = marinaBayPlace(LANDMARKS.fullerton)
-  blocks.push({ ...fullerton, width: 62, depth: 78, height: 36, heading: 0, facade: FACADE.flats })
-
   const mesh = new THREE.Mesh(
     mergeGeometries(parts),
     new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
   )
   mesh.name = 'landmarks'
   mesh.frustumCulled = false
-  return mesh
-}
-
-/** Anderson Bridge: three white steel arches the road runs between. */
-function buildBridge(track: TrackData): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = []
-  const at = (d: number): (typeof track.samples)[number] =>
-    track.samples[Math.round(d / track.spacing)]!
-  for (const side of [-1, 1]) {
-    const points: THREE.Vector3[] = []
-    for (let i = 0; i <= 10; i++) {
-      const sample = at(2765 + i * 9)
-      const wall = side < 0 ? sample.wallLeft : sample.wallRight
-      const [x, z] = offsetPoint(sample, side * (sample.width + wall + 0.9))
-      const height = 0.4 + 7.4 * Math.sin((i / 10) * Math.PI)
-      points.push(new THREE.Vector3(x, height, z))
-      if (i > 0 && i < 10) {
-        parts.push(new THREE.BoxGeometry(0.25, height, 0.25).translate(x, height / 2, z))
-      }
-    }
-    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 30, 0.42, 6))
-  }
-  const mesh = new THREE.Mesh(
-    mergeGeometries(parts.map((part) => lit(part, 0xe9edf2, 0.8))),
-    new THREE.MeshBasicMaterial({ vertexColors: true }),
-  )
-  mesh.name = 'andersonBridge'
   return mesh
 }
 
@@ -263,23 +195,27 @@ function insidePolygon(polygon: { x: number; z: number }[], x: number, z: number
 
 export function buildCity(track: TrackData): City {
   const clearance = clearanceOf(track)
-  const bay = BAY.map((at) => marinaBayPlace(at))
+  const bay = [...BAY.map((at) => marinaBayPlace(at)), ...RIVER]
   const basin = BASIN.map((at) => marinaBayPlace(at))
   const isWater = (x: number, z: number): boolean =>
     insidePolygon(bay, x, z) || insidePolygon(basin, x, z)
 
   const dice = random(0x5196)
-  const blocks: Block[] = boulevardBlocks(track)
+  const blocks: Block[] = [...boulevardBlocks(track), ...CIVIC_BLOCKS]
   const downtown = marinaBayPlace(LANDMARKS.downtown)
   // Kept clear of invented buildings: the landmarks' own ground, and the Padang.
   const reserved = [
     ...LANDMARKS.sands.map((at) => ({ ...marinaBayPlace(at), radius: 70 })),
     { ...marinaBayPlace(LANDMARKS.flyer), radius: 95 },
     { ...marinaBayPlace(LANDMARKS.artScience), radius: 60 },
-    ...LANDMARKS.esplanade.map((at) => ({ ...marinaBayPlace(at), radius: 65 })),
-    { ...marinaBayPlace(LANDMARKS.fullerton), radius: 75 },
-    { ...marinaBayPlace(LANDMARKS.gallery), radius: 95 },
-    { ...marinaBayPlace(LANDMARKS.padang), radius: 100 },
+    ...CIVIC_GROUND,
+    // Sector two is park, river and monuments on both sides, all of them known.
+    ...Array.from({ length: 44 }, (_, i) => 1720 + i * 40).flatMap((at) =>
+      [-46, 46].map((lateral) => {
+        const [x, z] = offsetPoint(sampleAt(track, at), lateral)
+        return { x, z, radius: 46 }
+      }),
+    ),
     ...expresswayPath().map(({ x, z }) => ({ x, z, radius: 24 })),
     // The pit building.
     ...[-180, -140, -100, -60, -20, 20, 60, 100, 140].map((at) => {
@@ -365,8 +301,6 @@ export function buildCity(track: TrackData): City {
     })
   }
 
-  const stamford = marinaBayPlace(LANDMARKS.stamford)
-  blocks.push({ ...stamford, width: 44, depth: 44, height: 226, heading: 0.4 })
   const landmarks = buildLandmarks(blocks)
 
   const shapes = [bay, basin].map(
@@ -382,6 +316,7 @@ export function buildCity(track: TrackData): City {
   const stands = buildStands(track, clearance)
   const isTaken = (x: number, z: number): boolean =>
     isWater(x, z) ||
+    inCivic(x, z) ||
     stands.middles.some((seat) => Math.hypot(seat.x - x, seat.z - z) < 11) ||
     blocks.some((b) => {
       const [dx, dz] = [x - b.x, z - b.z]
@@ -399,7 +334,9 @@ export function buildCity(track: TrackData): City {
     ...pits.objects,
     ...buildCrossings(track),
     ...buildFurniture(track),
-    buildBridge(track),
+    ...buildCivic(clearance),
+    ...buildBridges(track),
+    ...buildPark(track, isTaken),
   ]
   return {
     objects,
