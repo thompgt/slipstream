@@ -119,6 +119,9 @@ const FRAGMENT = /* glsl */ `
       vec2 room = vec2(floor(cell.x / max(roomBays, group)), floor(cell.y / group));
       float dice = hash21(room + seed * 173.0);
       float lit = step(1.0 - chance, dice);
+      // A group is part lit and part dark, so it is never all of one or the other:
+      // left at that, a tower a mile off is a barcode.
+      lit = mix(chance, lit, inversesqrt(group));
       float mood = hash21(room * 1.7 + seed * 31.0);
 
       // Follow the line of sight through the pane to whatever it hits first.

@@ -31,6 +31,8 @@ import { TILE_METRES } from './surfaceTexture'
 
 /** Painted line width, m. */
 const LINE_WIDTH = 0.2
+/** Samples over which a kerb rises out of the ground at each end: about 6m. */
+const KERB_RAMP = 3
 /** Length of one red or white kerb block, m. */
 const KERB_BLOCK = 1.5
 
@@ -319,6 +321,18 @@ export function buildKerbs(track: TrackData): THREE.Mesh {
   // A whole number of stripes, so they meet cleanly at the start line.
   const pairs = Math.round(track.length / (KERB_BLOCK * 2))
 
+  const kerbed = (i: number, side: number): boolean => {
+    const s = samples[(i + samples.length) % samples.length]!
+    return side < 0 ? s.kerbLeft : s.kerbRight
+  }
+  /** 0 at either end of a kerb, 1 once clear of them. */
+  const risen = (i: number, side: number): number => {
+    for (let k = 1; k <= KERB_RAMP; k++) {
+      if (!kerbed(i - k, side) || !kerbed(i + k, side)) return (k - 1) / KERB_RAMP
+    }
+    return 1
+  }
+
   for (const side of [-1, 1]) {
     for (let i = 0; i < samples.length; i++) {
       const here = samples[i]!
@@ -327,11 +341,15 @@ export function buildKerbs(track: TrackData): THREE.Mesh {
       const base = positions.length / 3
       for (const [k, s] of [here, next].entries()) {
         const v = ((here.distance + k * track.spacing) / track.length) * pairs
-        // Flush with the road at the line, then a ramp up to a flat top.
+        const rise = risen(i + k, side)
+        // Flush with the road at the line, a ramp up to a flat top, and a face down
+        // to the run-off behind. That edge is there twice, to stay an edge.
         for (const [out, height] of [
           [0, 0.004],
-          [0.25, LIFT.kerb],
-          [KERB_WIDTH, LIFT.kerb + 0.015],
+          [0.25, 0.006 + (LIFT.kerb - 0.006) * rise],
+          [KERB_WIDTH, 0.008 + (LIFT.kerb + 0.007) * rise],
+          [KERB_WIDTH, 0.008 + (LIFT.kerb + 0.007) * rise],
+          [KERB_WIDTH + 0.02, LIFT.concrete - 0.01],
         ] as const) {
           const lateral = side * (s.width + out)
           positions.push(
@@ -339,11 +357,11 @@ export function buildKerbs(track: TrackData): THREE.Mesh {
             s.y + height,
             s.z - Math.sin(s.heading) * lateral,
           )
-          uvs.push(v, 1 - out / KERB_WIDTH)
+          uvs.push(v, 1 - Math.min(out / KERB_WIDTH, 1))
         }
       }
-      for (const step of [0, 1]) {
-        const [a, b, c, d] = [base + step, base + step + 1, base + step + 3, base + step + 4]
+      for (const step of [0, 1, 3]) {
+        const [a, b, c, d] = [base + step, base + step + 1, base + step + 5, base + step + 6]
         if (side > 0) indices.push(a, c, b, b, c, d)
         else indices.push(a, b, c, c, b, d)
       }

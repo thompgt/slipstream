@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTrack, type TrackNode } from '../track/spline'
 import type * as THREE from 'three'
-import { BANDS, buildTrackMesh, trackBounds, VERTICES_PER_SAMPLE } from './trackMesh'
+import { BANDS, buildKerbs, buildTrackMesh, trackBounds, VERTICES_PER_SAMPLE } from './trackMesh'
 
 const RADIUS = 120
 const WIDTH = 7
@@ -105,5 +105,37 @@ describe('buildTrackMesh', () => {
     expect(bounds.centreX).toBeCloseTo(0, 1)
     expect(bounds.centreZ).toBeCloseTo(0, 1)
     expect(bounds.size).toBeGreaterThan(RADIUS * 2)
+  })
+})
+
+describe('buildKerbs', () => {
+  // A kerb on part of the lap, so that it has two ends.
+  const kerbed = buildTrack(
+    circle().map((node, i) => ({ ...node, kerbLeft: i > 4 && i < 14 })),
+    { name: 'kerbed', spacing: 2 },
+  )
+  const kerbs = buildKerbs(kerbed)
+  const at = kerbs.geometry.getAttribute('position')
+  /** Two rows to a segment, five points to a row, the fourth on the outer edge. */
+  const ROW = 5
+  const tops = Array.from({ length: at.count / ROW }, (_, row) => at.getY(row * ROW + 2))
+
+  it('rises out of the ground at both ends', () => {
+    expect(tops.length).toBeGreaterThan(20)
+    expect(tops[0]).toBeLessThan(0.01)
+    expect(tops[tops.length - 1]).toBeLessThan(0.01)
+    expect(Math.max(...tops)).toBeCloseTo(0.065)
+  })
+
+  it('never steps between one segment and the next', () => {
+    for (let row = 1; row + 1 < tops.length; row += 2) {
+      expect(tops[row]).toBeCloseTo(tops[row + 1]!)
+    }
+  })
+
+  it('has an outer face that reaches the run-off', () => {
+    for (let row = 0; row < tops.length; row++) {
+      expect(at.getY(row * ROW + 4)).toBeLessThan(-0.02)
+    }
   })
 })

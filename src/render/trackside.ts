@@ -269,9 +269,25 @@ function buildWalls(track: TrackData): THREE.Object3D[] {
         )
       }
 
+      /** The end of a run: a block has an end to it, and is not a folded sheet. */
+      const cap = (sample: TrackSample, side: number, face: number): void => {
+        const inner = offsetPoint(sample, face)
+        const outer = offsetPoint(sample, face + side * WALL.thickness)
+        wall.quad(
+          side,
+          [inner, 0, 0.2, 0.985],
+          [outer, 0, 0.2, 0.985],
+          [inner, WALL.height, 0.2, 0.985],
+          [outer, WALL.height, 0.2, 0.985],
+        )
+      }
+      const before = samples[((step + steps - 1) % steps) * WALL.stride]!
+
       for (const side of [-1, 1]) {
         if (beforeGarages(track, here, side)) continue
         run(side, wallAt(here, side), wallAt(next, side), false)
+        if (beforeGarages(track, before, side)) cap(here, side, wallAt(here, side))
+        if (beforeGarages(track, next, side)) cap(next, side, wallAt(next, side))
       }
       if (here.pit?.walled && next.pit?.walled) {
         run(
@@ -280,6 +296,9 @@ function buildWalls(track: TrackData): THREE.Object3D[] {
           -barrierLateral(next.width, next.wallLeft),
           true,
         )
+        const after = samples[((step + 2) % steps) * WALL.stride]!
+        if (!before.pit?.walled) cap(here, -1, -barrierLateral(here.width, here.wallLeft))
+        if (!after.pit?.walled) cap(next, -1, -barrierLateral(next.width, next.wallLeft))
       }
     }
 
