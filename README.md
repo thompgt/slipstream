@@ -121,5 +121,5 @@ MIT
 Marina Bay centreline adapted from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits)
 (MIT licence, Copyright (c) Tomislav Bacinger).
 
-Pit lane, building, bridge and riverbank outlines traced from [OpenStreetMap](https://www.openstreetmap.org/copyright),
+Pit lane, building, tower, street, bridge and shoreline outlines traced from [OpenStreetMap](https://www.openstreetmap.org/copyright),
 © OpenStreetMap contributors, available under the Open Database Licence (ODbL).

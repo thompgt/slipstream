@@ -69,7 +69,7 @@ const ROAD_FRAGMENT = /* glsl */ `
     vec2 lamp = vec2(at.x - end, abs(at.y) - 0.62);
     // Far off a lamp is less than a pixel. Let it grow, and dim by as much.
     float px = max(fwidth(vLane.x), fwidth(vLane.y));
-    float size = max(0.24, px * 0.7);
+    float size = max(0.24, px * 0.5);
     float glow = exp(-dot(lamp, lamp) / (size * size)) * min(1.0, 0.24 / size * 2.5);
     colour += (leaving ? vec3(1.6, 0.05, 0.02) : vec3(2.6, 2.5, 2.3)) * glow * there;
     if (!leaving) {
@@ -94,7 +94,7 @@ const LAMP_VERTEX = /* glsl */ `
     gl_Position = projectionMatrix * mvPosition;
     // Half a metre of lamp, but never less than a pixel and a half of it, or they crawl.
     float size = 0.55 * projectionMatrix[1][1] * tall * 0.5 / -mvPosition.z;
-    gl_PointSize = clamp(size, 1.5, 24.0);
+    gl_PointSize = clamp(size, 1.5, 9.0);
     vShare = clamp(size / 1.5, 0.3, 1.0);
     #include <fog_vertex>
   }
@@ -115,10 +115,12 @@ const LAMP_FRAGMENT = /* glsl */ `
 
 /**
  * @param seconds Shared clock that moves the traffic.
+ * @param promenade Lamps along the water.
  * @param blocked True where there can be no street: the circuit, water and buildings.
  */
 export function buildStreets(
   seconds: THREE.IUniform<number>,
+  promenade: readonly { x: number; z: number }[],
   blocked: (x: number, z: number) => boolean,
 ): THREE.Object3D[] {
   const positions: number[] = []
@@ -163,6 +165,8 @@ export function buildStreets(
       while (nextLamp < along) nextLamp += LAMPS
     }
   }
+
+  for (const { x, z } of promenade) lamps.push(x, 4, z)
 
   const fog = THREE.UniformsUtils.clone(THREE.UniformsLib.fog)
   const road = new THREE.BufferGeometry()

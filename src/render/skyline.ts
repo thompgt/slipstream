@@ -23,7 +23,7 @@ const CROWNS = [
   { colour: 0xe9f2ff, reach: 7 },
   { colour: 0x3f7dff, reach: 8 },
   { colour: 0x9a5cff, reach: 14 },
-  { colour: 0xff4a36, reach: 7 },
+  { colour: 0xd8503c, reach: 7 },
   { colour: 0x8dffc8, reach: 6 },
 ] as const
 
@@ -181,13 +181,15 @@ export function buildSkyline(
     if (tower.sign && best.score > 0) {
       const { a, b, normal, y } = best
       const long = Math.hypot(b[0] - a[0], b[1] - a[1])
-      const wide = Math.min(long * 0.8, 40)
+      const wide = Math.min(long * 0.86, 44)
       const high = wide / 6
       const [mx, mz] = [(a[0] + b[0]) / 2 + normal[0] * 0.6, (a[1] + b[1]) / 2 + normal[1] * 0.6]
       const [ux, uz] = [((b[0] - a[0]) / long) * (wide / 2), ((b[1] - a[1]) / long) * (wide / 2)]
       const row = named++ % NAMES.length
       const [low, up] = [1 - (row + 1) / NAMES.length, 1 - row / NAMES.length]
-      const [foot, head] = [y - high - 1.5, y - 1.5]
+      // Under the floodlit part, or it is white on white.
+      const head = y - (tower.crown ? Math.min(crown.reach, top - base) : 0) - 1
+      const foot = head - high
       signs.positions.push(mx - ux, foot, mz - uz, mx + ux, foot, mz + uz, mx + ux, head, mz + uz)
       signs.positions.push(mx - ux, foot, mz - uz, mx + ux, head, mz + uz, mx - ux, head, mz - uz)
       // Read from outside, and the whole scene is drawn in a mirror.
@@ -217,9 +219,6 @@ export function buildSkyline(
     letters,
     new THREE.MeshBasicMaterial({
       map: signTexture(),
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
       side: THREE.DoubleSide,
     }),
   )
@@ -231,7 +230,7 @@ export function buildSkyline(
 function signTexture(): THREE.Texture | null {
   const [width, row] = [512, 85]
   return paintTexture(width, row * NAMES.length, (g) => {
-    g.fillStyle = '#000'
+    g.fillStyle = '#05070a'
     g.fillRect(0, 0, width, row * NAMES.length)
     g.textAlign = 'center'
     g.textBaseline = 'middle'

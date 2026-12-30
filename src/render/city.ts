@@ -30,9 +30,13 @@ import { buildSkyline, middleOf, SANDS_TOWERS, SKYPARK, SURVEYED } from './skyli
 import { buildStands } from './stands'
 import { buildStreets } from './streets'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
-import { buildWater, type Water } from './water'
+import { buildWater, SHORE, type Water } from './water'
 
-/** The shoreline of the bay, traced coarsely. `RIVER` carries on from the end of it. */
+/**
+ * The shoreline of the bay. Coarse beside the circuit; the far side, from the hotel round to
+ * the financial district, is from OpenStreetMap contributors (ODbL). `RIVER` carries on
+ * from the end of it.
+ */
 const BAY: readonly LonLat[] = [
   [103.85474, 1.29015],
   [103.85564, 1.29029],
@@ -43,15 +47,36 @@ const BAY: readonly LonLat[] = [
   [103.8636, 1.28827],
   [103.86477, 1.28876],
   [103.86567, 1.28669],
-  [103.86468, 1.28139],
-  [103.86037, 1.27977],
-  [103.85731, 1.28076],
-  [103.85551, 1.28363],
+  [103.86519, 1.28504],
+  [103.86305, 1.28565],
+  [103.8626, 1.28586],
+  [103.86109, 1.28627],
+  [103.8595, 1.28681],
+  [103.859, 1.28666],
+  [103.85871, 1.28622],
+  [103.85873, 1.28582],
+  [103.85893, 1.28539],
+  [103.85882, 1.28481],
+  [103.85823, 1.28426],
+  [103.85808, 1.28363],
+  [103.85766, 1.28301],
+  [103.85704, 1.28239],
+  [103.85669, 1.28203],
+  [103.85633, 1.28105],
+  [103.85577, 1.28022],
+  [103.85462, 1.28096],
+  [103.8549, 1.28139],
+  [103.85457, 1.28219],
+  [103.85389, 1.28205],
+  [103.85386, 1.28342],
+  [103.85395, 1.28414],
+  [103.85367, 1.28462],
+  [103.85395, 1.28496],
   [103.85438, 1.28597],
 ]
 
 /** Open water, with the city all round it: where its reflections are taken from. */
-const BAY_MIDDLE: LonLat = [103.8583, 1.2845]
+const BAY_MIDDLE: LonLat = [103.8562, 1.2852]
 
 /** The Kallang Basin, east of the start straight, behind the grandstand. */
 const BASIN: readonly LonLat[] = [
@@ -196,7 +221,7 @@ function buildLandmarks(): THREE.Mesh {
   return mesh
 }
 
-function insidePolygon(polygon: { x: number; z: number }[], x: number, z: number): boolean {
+function insidePolygon(polygon: readonly { x: number; z: number }[], x: number, z: number): boolean {
   let inside = false
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i]!
@@ -206,12 +231,22 @@ function insidePolygon(polygon: { x: number; z: number }[], x: number, z: number
   return inside
 }
 
+/** Is this in the bay, the river or the basin? */
+export function waterTest(): (x: number, z: number) => boolean {
+  const [bay, basin] = shorelines()
+  return (x, z) => insidePolygon(bay, x, z) || insidePolygon(basin, x, z)
+}
+
+const shorelines = () =>
+  [
+    [...BAY.map((at) => marinaBayPlace(at)), ...RIVER],
+    BASIN.map((at) => marinaBayPlace(at)),
+  ] as const
+
 export function buildCity(track: TrackData): City {
   const clearance = clearanceOf(track)
-  const bay = [...BAY.map((at) => marinaBayPlace(at)), ...RIVER]
-  const basin = BASIN.map((at) => marinaBayPlace(at))
-  const isWater = (x: number, z: number): boolean =>
-    insidePolygon(bay, x, z) || insidePolygon(basin, x, z)
+  const [bay, basin] = shorelines()
+  const isWater = waterTest()
 
   const dice = random(0x5196)
   const blocks: Block[] = [...boulevardBlocks(track), ...CIVIC_BLOCKS]
@@ -322,7 +357,35 @@ export function buildCity(track: TrackData): City {
   const landmarks = buildLandmarks()
   const middle = marinaBayPlace(BAY_MIDDLE)
 
-  const water = buildWater([bay, basin], middle, clock)
+  // Lamps along the water, but not where the circuit has it: up close they have no posts.
+  const promenade = bay.slice(0, BAY.length - 1).flatMap((a, i) => {
+    const b = bay[i + 1]!
+    const count = Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / 13)
+    return Array.from({ length: count }, (_, k) => ({
+      x: a.x + ((b.x - a.x) * k) / count,
+      z: a.z + ((b.z - a.z) * k) / count,
+    })).filter(({ x, z }) => clearance(x, z) > 90)
+  })
+
+  const seenFromWater = [
+    ...towers.map(({ top }, i) => ({ ...standing[i]!, top })),
+    { ...marinaBayPlace(LANDMARKS.artScience), reach: 30, top: 50 },
+  ]
+  const water = buildWater([bay, basin], middle, clock, (bearing) => {
+    // The tower that stands highest that way, seen from the middle of the water.
+    let [highest, distance] = [0.06, SHORE]
+    seenFromWater.forEach(({ x, z, reach, top }) => {
+      const [dx, dz] = [x - middle.x, z - middle.z]
+      const away = Math.hypot(dx, dz)
+      const turn = Math.atan2(dx, dz) - bearing
+      const off = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))
+      // Wider than it is, so the gaps between the hotel's towers do not count as gaps.
+      if (off > (reach + 25) / away || top / away < highest) return
+      highest = top / away
+      distance = away
+    })
+    return distance
+  })
 
   const stands = buildStands(track, clearance)
   const isTaken = (x: number, z: number): boolean =>
@@ -341,7 +404,7 @@ export function buildCity(track: TrackData): City {
   const objects = [
     ...buildBlocks(blocks.flatMap(massing), clearance),
     ...buildSkyline(towers, middle),
-    ...buildStreets(clock, (x, z) => clearance(x, z) < 26 || isTaken(x, z)),
+    ...buildStreets(clock, promenade, (x, z) => clearance(x, z) < 26 || isTaken(x, z)),
     landmarks,
     water.mesh,
     ...stands.objects,

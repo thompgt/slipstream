@@ -135,16 +135,19 @@ const FRAGMENT = /* glsl */ `
       vec2 pane = smoothstep(edge - px * 0.5, edge + px * 0.5, f) * (1.0 - smoothstep(1.0 - edge - px * 0.5, 1.0 - edge + px * 0.5, f));
       // Past a few pixels a window, use how much of the wall is glass.
       vec2 share = 1.0 - edge * 2.0;
-      float glass = mix(pane.x * pane.y, share.x * share.y, smoothstep(0.35, 0.9, coarse));
+      // Each way on its own: floors are twice as tall as bays are wide, so the lines between
+      // them last longer, and they are what a tower looks like from across the bay.
+      pane = mix(pane, share, smoothstep(vec2(0.35), vec2(0.9), px));
+      float glass = pane.x * pane.y;
 
       // Far off, whole groups of windows share one light, or they would crawl.
-      float group = exp2(floor(max(log2(coarse * 2.5), 0.0)));
-      vec2 room = vec2(floor(cell.x / max(roomBays, group)), floor(cell.y / group));
+      vec2 group = exp2(floor(max(log2(px * 2.5), 0.0)));
+      vec2 room = vec2(floor(cell.x / max(roomBays, group.x)), floor(cell.y / group.y));
       float dice = hash21(room + seed * 173.0);
       float lit = step(1.0 - chance, dice);
       // A group is part lit and part dark, so it is never all of one or the other:
       // left at that, a tower a mile off is a barcode.
-      lit = mix(chance, lit, inversesqrt(group));
+      lit = mix(chance, lit, inversesqrt(group.x * group.y));
       float mood = hash21(room * 1.7 + seed * 31.0);
 
       // Follow the line of sight through the pane to whatever it hits first.
@@ -178,7 +181,7 @@ const FRAGMENT = /* glsl */ `
         else if (tube < 0.75) lamp = mix(vec3(1.0, 0.92, 0.78), vec3(0.96, 1.0, 0.95), mood);
       }
       float power = 0.25 + 0.6 * pow(fract(dice * 57.0), 1.6);
-      if (vCrown.w > 0.0) power = kind == 0.0 ? 0.55 + 0.55 * fract(dice * 57.0) : power * 1.3;
+      if (vCrown.w > 0.0) power = kind == 0.0 ? 0.55 + 0.55 * fract(dice * 57.0) : power * 1.6;
       if (kind == 1.0 || kind == 5.0) {
         // Blinds, drawn to a different height in every window.
         float drawn = fract(mood * 13.0);
@@ -207,8 +210,12 @@ const FRAGMENT = /* glsl */ `
       // Others are floodlit: lamps on a ledge below the top, washing up what is above.
       if (vCrown.w > 0.0) {
         float over = (vWall.y - (vWall.w - vCrown.w)) / vCrown.w;
-        float washed = step(0.0, over) * (1.0 - 0.55 * over) * (0.75 + 0.25 * weather);
-        roomLight += vCrown.rgb * washed * (1.0 - 0.6 * glass) * 1.3;
+        // Each lamp makes a scallop of light on the wall over it, until they are too far
+        // off to tell apart.
+        float beam = 1.0 - abs(fract(vWall.x / 4.5) - 0.5) * 2.0;
+        beam = mix(0.35 + 0.65 * smoothstep(over * 0.5, over * 0.5 + 0.6, beam), 0.6, smoothstep(0.2, 0.8, coarse));
+        float washed = step(0.0, over) * exp(-over * 1.9) * beam;
+        roomLight += vCrown.rgb * washed * (1.0 - 0.7 * glass) * 1.5;
       }
     }
     // The circuit's own light, spilling up the front of whatever stands beside it.
