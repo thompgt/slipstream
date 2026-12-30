@@ -234,6 +234,8 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
     if (object instanceof THREE.Mesh && object.userData.range !== undefined) nearby.push(object)
   }
 
+  city?.reflect(renderer, scene, sky)
+
   const carMesh = buildCarMesh()
   const car = carMesh.group
   car.traverse((object) => {

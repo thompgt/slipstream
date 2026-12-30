@@ -28,6 +28,7 @@ import { random } from './random'
 import { sampleAt } from './paint'
 import { buildStands } from './stands'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
+import { buildWater, type Water } from './water'
 
 /** The shoreline of the bay, traced coarsely. `RIVER` carries on from the end of it. */
 const BAY: readonly LonLat[] = [
@@ -46,6 +47,9 @@ const BAY: readonly LonLat[] = [
   [103.85551, 1.28363],
   [103.85438, 1.28597],
 ]
+
+/** Open water, with the city all round it: where its reflections are taken from. */
+const BAY_MIDDLE: LonLat = [103.8583, 1.2845]
 
 /** The Kallang Basin, east of the start straight, behind the grandstand. */
 const BASIN: readonly LonLat[] = [
@@ -82,6 +86,8 @@ export interface City {
   update: (x: number, z: number, seconds: number) => void
   /** Light the first so many columns of the start lights. */
   startLights: (columns: number) => void
+  /** Put the city in the water. Once, before the car is in the scene. */
+  reflect: Water['reflect']
   dispose: () => void
 }
 
@@ -303,15 +309,7 @@ export function buildCity(track: TrackData): City {
 
   const landmarks = buildLandmarks(blocks)
 
-  const shapes = [bay, basin].map(
-    (shore) => new THREE.Shape(shore.map(({ x, z }) => new THREE.Vector2(x, -z))),
-  )
-  const water = new THREE.Mesh(
-    new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x070c14, roughness: 0.16, metalness: 0.2 }),
-  )
-  water.position.y = -0.1
-  water.name = 'bay'
+  const water = buildWater([bay, basin], marinaBayPlace(BAY_MIDDLE), clock)
 
   const stands = buildStands(track, clearance)
   const isTaken = (x: number, z: number): boolean =>
@@ -329,7 +327,7 @@ export function buildCity(track: TrackData): City {
   const objects = [
     ...buildBlocks(blocks.flatMap(massing), clearance),
     landmarks,
-    water,
+    water.mesh,
     ...stands.objects,
     ...pits.objects,
     ...buildCrossings(track),
@@ -346,6 +344,10 @@ export function buildCity(track: TrackData): City {
       stands.update(x, z)
     },
     startLights: pits.lights.show,
-    dispose: () => disposeAll(objects),
+    reflect: water.reflect,
+    dispose() {
+      disposeAll(objects)
+      water.dispose()
+    },
   }
 }
