@@ -44,6 +44,7 @@ export interface Block {
 
 const VERTEX = /* glsl */ `
   #include <begin_vertex>
+  #ifdef USE_INSTANCING
   {
     vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
     bool side = abs(normal.x) > 0.5;
@@ -61,7 +62,23 @@ const VERTEX = /* glsl */ `
       -dot(seen, normalize((place * vec4(normal, 0.0)).xyz)));
     vStyle = vec4(style.xy, abs(normal.y), style.z);
     vBase = instanceMatrix[3].y;
+    vCrown = vec4(0.0);
   }
+  #else
+  {
+    // A tower with an outline of its own (skyline.ts): nothing is stretched, so how
+    // far along the wall each corner is comes with it.
+    vec3 seen = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+    vWall = vec4(wall.x, position.y - wall.y, 0.0, wall.z - wall.y);
+    vSight = vec3(
+      dot(seen, normalize((modelMatrix * vec4(normal.z, 0.0, -normal.x, 0.0)).xyz)),
+      seen.y,
+      -dot(seen, normalize((modelMatrix * vec4(normal, 0.0)).xyz)));
+    vStyle = vec4(style.xy, abs(normal.y), style.z);
+    vBase = wall.y;
+    vCrown = crown;
+  }
+  #endif
 `
 
 const FRAGMENT = /* glsl */ `
@@ -81,6 +98,12 @@ const FRAGMENT = /* glsl */ `
     // Mostly dark by race time, but for the odd floor still at work.
     float chance = 0.2 + 0.55 * step(0.8, hash21(vec2(floor(up / 3.6), seed * 91.0)));
     float roomBays = 1.0 + floor(seed * 2.99);
+    // The tall offices keep more floors lit, and light them end to end.
+    if (vCrown.w > 0.0 && kind == 0.0) {
+      float at_ = hash21(vec2(floor(up / 3.6), seed * 91.0));
+      chance = 0.14 + 0.32 * fract(seed * 7.0) + 0.5 * step(0.74, at_);
+      roomBays = 3.0 + floor(seed * 3.99);
+    }
     if (kind == 1.0) { bay = vec2(3.1, 3.1); frame = vec2(0.75, 0.85); deep = 4.0; chance = 0.24; roomBays = 1.0; }
     if (kind == 2.0) {
       bay = street < 5.2 ? vec2(4.8, 5.2) : vec2(2.4, 4.0);
@@ -146,9 +169,16 @@ const FRAGMENT = /* glsl */ `
       shade *= 1.0 - 0.45 * min(hit.z / size.z, 1.0);
       shade = mix(shade, 0.6, smoothstep(0.12, 0.45, coarse));
 
-      // Narrow on purpose. Orange next to blue next to white is a quilt, not a building.
+      // One building buys one kind of tube, so the colour changes from tower to tower and
+      // hardly at all within one. Orange next to blue next to white is a quilt.
       vec3 lamp = mix(vec3(1.0, 0.77, 0.5), vec3(1.0, 0.93, 0.82), mood);
+      if (kind == 0.0) {
+        float tube = fract(seed * 37.0);
+        if (tube < 0.45) lamp = mix(vec3(0.72, 0.92, 1.0), vec3(0.84, 1.0, 0.94), mood);
+        else if (tube < 0.75) lamp = mix(vec3(1.0, 0.92, 0.78), vec3(0.96, 1.0, 0.95), mood);
+      }
       float power = 0.25 + 0.6 * pow(fract(dice * 57.0), 1.6);
+      if (vCrown.w > 0.0) power = kind == 0.0 ? 0.55 + 0.55 * fract(dice * 57.0) : power * 1.3;
       if (kind == 1.0 || kind == 5.0) {
         // Blinds, drawn to a different height in every window.
         float drawn = fract(mood * 13.0);
@@ -170,9 +200,15 @@ const FRAGMENT = /* glsl */ `
         roomLight += sign_ * band * ends * step(0.3, fract(hue * 17.0)) * 0.8;
       }
       // Some towers wear a line of light round the top.
-      if (kind == 0.0 && seed > 0.62) {
+      if (kind == 0.0 && seed > 0.62 && vCrown.w == 0.0) {
         float crown = smoothstep(vWall.w - 1.3, vWall.w - 1.1, vWall.y);
         roomLight += mix(vec3(0.35, 0.6, 1.0), vec3(1.0, 0.75, 0.45), step(0.8, seed)) * crown * 1.1;
+      }
+      // Others are floodlit: lamps on a ledge below the top, washing up what is above.
+      if (vCrown.w > 0.0) {
+        float over = (vWall.y - (vWall.w - vCrown.w)) / vCrown.w;
+        float washed = step(0.0, over) * (1.0 - 0.55 * over) * (0.75 + 0.25 * weather);
+        roomLight += vCrown.rgb * washed * (1.0 - 0.6 * glass) * 1.3;
       }
     }
     // The circuit's own light, spilling up the front of whatever stands beside it.
@@ -187,11 +223,8 @@ const FRAGMENT = /* glsl */ `
   }
 `
 
-/** @param clearance How far a point is outside the circuit, m: its light fades with that. */
-export function buildBlocks(
-  blocks: Block[],
-  clearance: (x: number, z: number) => number,
-): THREE.InstancedMesh[] {
+/** The wall shader, for stretched boxes or for towers that bring their own outline. */
+export function facadeMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0 })
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -200,10 +233,17 @@ export function buildBlocks(
         /* glsl */ `
         #include <common>
         attribute vec3 style;
+        #ifndef USE_INSTANCING
+        // Along the wall, foot of the building, top of it.
+        attribute vec3 wall;
+        attribute vec4 crown;
+        #endif
         varying vec4 vWall;
         varying vec3 vSight;
         varying vec4 vStyle;
         varying float vBase;
+        // Colour of the floodlit top, and how far down it comes, m.
+        varying vec4 vCrown;
         `,
       )
       .replace('#include <begin_vertex>', VERTEX)
@@ -216,6 +256,7 @@ export function buildBlocks(
         varying vec3 vSight;
         varying vec4 vStyle;
         varying float vBase;
+        varying vec4 vCrown;
         ${NOISE_GLSL}
         `,
       )
@@ -229,14 +270,21 @@ export function buildBlocks(
         '#include <emissivemap_fragment>\n totalEmissiveRadiance += roomLight;',
       )
   }
+  return material
+}
 
+/** @param clearance How far a point is outside the circuit, m: its light fades with that. */
+export function buildBlocks(
+  blocks: Block[],
+  clearance: (x: number, z: number) => number,
+): THREE.InstancedMesh[] {
   const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
   // Without its underside, which is the fourth of the six faces.
   const faces = Array.from(geometry.getIndex()!.array)
   faces.splice(18, 6)
   geometry.clearGroups()
   geometry.setIndex(faces)
-  const mesh = new THREE.InstancedMesh(geometry, material, blocks.length)
+  const mesh = new THREE.InstancedMesh(geometry, facadeMaterial(), blocks.length)
   const styles = new Float32Array(blocks.length * 3)
   const up = new THREE.Vector3(0, 1, 0)
   const colour = new THREE.Color()

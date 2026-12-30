@@ -3,12 +3,12 @@
  *
  * Landmarks stand at their real coordinates and roughly their real sizes, so the
  * view across the bay from the Esplanade or down from the Flyer is the right one.
- * They are shapes, not models. The ordinary buildings between them are invented:
- * podiums, towers and setbacks, lining the streets the circuit runs down and thinning
- * out into a skyline.
+ * They are shapes, not models. Every tower over sixty metres is real too (`skyline.ts`).
+ * The low buildings between them are invented: podiums and setbacks, lining the streets
+ * the circuit runs down and filling the ground behind.
  *
- * All buildings are one instanced mesh, drawn by `facade.ts`; all landmarks are one merged mesh with
- * their lighting baked into vertex colours.
+ * The invented ones are one instanced mesh and the towers another, both drawn by `facade.ts`;
+ * all landmarks are one merged mesh with their lighting baked into vertex colours.
  */
 
 import * as THREE from 'three'
@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { marinaBayPlace } from '../track/circuits/marinaBay'
 import type { LonLat } from '../track/survey'
 import type { TrackData } from '../track/spline'
-import { buildBlocks, FACADE, massing, type Block } from './facade'
+import { buildBlocks, massing, type Block } from './facade'
 import { buildBridges, RIVER } from './bridges'
 import { buildCivic, CIVIC_BLOCKS, CIVIC_GROUND, inCivic } from './civic'
 import { boulevardBlocks, buildCrossings } from './crossings'
@@ -26,7 +26,9 @@ import { buildPark } from './park'
 import { buildPits, expresswayPath } from './pits'
 import { random } from './random'
 import { sampleAt } from './paint'
+import { buildSkyline, middleOf, SANDS_TOWERS, SKYPARK, SURVEYED } from './skyline'
 import { buildStands } from './stands'
+import { buildStreets } from './streets'
 import { clearanceOf, disposeAll, offsetPoint } from './trackside'
 import { buildWater, type Water } from './water'
 
@@ -66,16 +68,8 @@ const BASIN: readonly LonLat[] = [
 ]
 
 export const LANDMARKS = {
-  /** The three hotel towers, south to north. */
-  sands: [
-    [103.86015, 1.28175],
-    [103.86055, 1.28268],
-    [103.86095, 1.28361],
-  ],
   flyer: [103.8631, 1.2893],
   artScience: [103.8593, 1.2862],
-  /** Middle of the financial district, where the tall towers are. */
-  downtown: [103.851, 1.2835],
 } as const
 
 export interface City {
@@ -110,29 +104,41 @@ function lit(source: THREE.BufferGeometry, hex: number, strength = 1): THREE.Buf
   return part
 }
 
-function buildLandmarks(blocks: Block[]): THREE.Mesh {
+/** Tint a lit part from one colour at the ground to another at `top` metres. */
+function climbing(
+  part: THREE.BufferGeometry,
+  foot: readonly number[],
+  head: readonly number[],
+  top: number,
+): THREE.BufferGeometry {
+  const [position, colour] = [part.getAttribute('position'), part.getAttribute('color')]
+  for (let i = 0; i < colour.count; i++) {
+    const t = Math.min(1, Math.max(0, position.getY(i) / top))
+    const [r, g, b] = foot.map((from, k) => from + (head[k]! - from) * t)
+    colour.setXYZ(i, colour.getX(i) * r!, colour.getY(i) * g!, colour.getZ(i) * b!)
+  }
+  return part
+}
+
+function buildLandmarks(): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = []
 
-  // --- Marina Bay Sands: three towers and the deck across their roofs ---------
-  const towers = LANDMARKS.sands.map((at) => marinaBayPlace(at))
-  const south = towers[0]!
-  const north = towers[2]!
-  const along = Math.atan2(north.x - south.x, north.z - south.z)
-  for (const tower of towers) {
-    blocks.push({
-      ...tower,
-      width: 26,
-      depth: 62,
-      height: 192,
-      heading: along,
-      facade: FACADE.hotel,
-    })
-  }
-  const deck = new THREE.CylinderGeometry(1, 0.72, 9, 32)
-    .scale(20, 1, 172)
-    .rotateY(along)
-    .translate((south.x + north.x) / 2, 198, (south.z + north.z) / 2)
-  parts.push(lit(deck, 0xd9c9ff, 0.75))
+  // --- The deck across the roofs of Marina Bay Sands: a boat, keel down ---------
+  const hull = new THREE.ExtrudeGeometry(
+    new THREE.Shape(SKYPARK.map(([x, z]) => new THREE.Vector2(x, -z))),
+    { depth: 4, bevelThickness: 5, bevelSize: 5, bevelOffset: -5, bevelSegments: 2, steps: 1 },
+  )
+    .rotateX(-Math.PI / 2)
+    .translate(0, 198, 0)
+  parts.push(lit(hull, 0xd9ccff, 0.8))
+  // The line of light along its edge, which is what is seen of it from the road.
+  const edge = new THREE.ExtrudeGeometry(
+    new THREE.Shape(SKYPARK.map(([x, z]) => new THREE.Vector2(x, -z))),
+    { depth: 0.9, bevelEnabled: false },
+  )
+    .rotateX(-Math.PI / 2)
+    .translate(0, 202.4, 0)
+  parts.push(lit(edge, 0xf3ecff, 2.2))
 
   // --- Singapore Flyer -------------------------------------------------------
   const flyer = marinaBayPlace(LANDMARKS.flyer)
@@ -167,17 +173,18 @@ function buildLandmarks(blocks: Block[]): THREE.Mesh {
   for (const part of wheel) parts.push(part.rotateY(0.9).translate(flyer.x, 85, flyer.z))
 
   // --- ArtScience Museum: ten fingers opening from one palm --------------------
+  // Washed in colour from the pond round it, and tallest on the side facing the city.
   const lotus = marinaBayPlace(LANDMARKS.artScience)
   for (let i = 0; i < 10; i++) {
-    const height = 34 + 18 * Math.abs(Math.cos((i / 10) * Math.PI))
-    const petal = new THREE.SphereGeometry(1, 10, 8)
-      .scale(8.5, height / 2, 5)
+    const height = 30 + 26 * Math.abs(Math.cos((i / 20) * Math.PI))
+    const petal = new THREE.SphereGeometry(1, 12, 10)
+      .scale(8.5, height / 2, 4.5)
       .translate(0, height / 2, 0)
       .rotateX(0.62)
       .translate(0, 3, 8)
-      .rotateY((i / 10) * Math.PI * 2)
+      .rotateY((i / 10) * Math.PI * 2 - 1.2)
       .translate(lotus.x, 0, lotus.z)
-    parts.push(lit(petal, 0xf0f2f6, 0.75))
+    parts.push(climbing(lit(petal, 0xffffff, 0.9), [0.85, 0.35, 1], [0.35, 0.42, 0.75], 40))
   }
 
   const mesh = new THREE.Mesh(
@@ -208,10 +215,11 @@ export function buildCity(track: TrackData): City {
 
   const dice = random(0x5196)
   const blocks: Block[] = [...boulevardBlocks(track), ...CIVIC_BLOCKS]
-  const downtown = marinaBayPlace(LANDMARKS.downtown)
+  const towers = [...SURVEYED, ...SANDS_TOWERS]
+  const standing = towers.map(({ plan }) => middleOf(plan))
   // Kept clear of invented buildings: the landmarks' own ground, and the Padang.
   const reserved = [
-    ...LANDMARKS.sands.map((at) => ({ ...marinaBayPlace(at), radius: 70 })),
+    ...SANDS_TOWERS.map(({ plan }) => ({ ...middleOf(plan), radius: 60 })),
     { ...marinaBayPlace(LANDMARKS.flyer), radius: 95 },
     { ...marinaBayPlace(LANDMARKS.artScience), radius: 60 },
     ...CIVIC_GROUND,
@@ -263,6 +271,10 @@ export function buildCity(track: TrackData): City {
     ] as const) {
       if (isWater(block.x + ox, block.z + oz)) return
     }
+    for (const tower of standing) {
+      const gap = Math.hypot(tower.x - block.x, tower.z - block.z)
+      if (gap < reach * 0.8 + tower.reach * 0.85) return
+    }
     for (const other of blocks) {
       const gap = Math.hypot(other.x - block.x, other.z - block.z)
       if (gap < reach * 0.75 + Math.hypot(other.width, other.depth) * 0.375) return
@@ -281,21 +293,21 @@ export function buildCity(track: TrackData): City {
         sample,
         side * (sample.width + wall + 20 + dice() * 10 + width / 2),
       )
-      const near = Math.max(0, 1 - Math.hypot(x - downtown.x, z - downtown.z) / 750)
-      const height = 16 + dice() ** 2 * 80 + near * 110 * dice()
+      const height = 14 + dice() ** 2 * 44
       tryBlock({ x, z, width, depth, height, heading: sample.heading })
     }
   }
 
-  // Then the skyline.
+  // Then what fills the ground between the real towers. Everything tall inside the survey is
+  // in it, so what is invented there stays low; past its edges the city has to go on.
   const centre = marinaBayPlace([103.8578, 1.2895])
   for (let i = 0; i < 900; i++) {
     const angle = dice() * Math.PI * 2
     const radius = 1750 * Math.sqrt(dice())
     const x = centre.x + Math.cos(angle) * radius
     const z = centre.z + Math.sin(angle) * radius
-    const near = Math.max(0, 1 - Math.hypot(x - downtown.x, z - downtown.z) / 480)
-    const height = 18 + dice() ** 2 * 95 + near * (90 + 150 * dice())
+    const surveyed = x > -2350 && x < 250 && z > -1700 && z < 1200
+    const height = 12 + dice() ** 2 * (surveyed ? 42 : 95)
     const width = 24 + dice() * 26
     tryBlock({
       x,
@@ -307,14 +319,16 @@ export function buildCity(track: TrackData): City {
     })
   }
 
-  const landmarks = buildLandmarks(blocks)
+  const landmarks = buildLandmarks()
+  const middle = marinaBayPlace(BAY_MIDDLE)
 
-  const water = buildWater([bay, basin], marinaBayPlace(BAY_MIDDLE), clock)
+  const water = buildWater([bay, basin], middle, clock)
 
   const stands = buildStands(track, clearance)
   const isTaken = (x: number, z: number): boolean =>
     isWater(x, z) ||
     inCivic(x, z) ||
+    standing.some((tower) => Math.hypot(tower.x - x, tower.z - z) < tower.reach + 3) ||
     stands.middles.some((seat) => Math.hypot(seat.x - x, seat.z - z) < 11) ||
     blocks.some((b) => {
       const [dx, dz] = [x - b.x, z - b.z]
@@ -326,6 +340,8 @@ export function buildCity(track: TrackData): City {
   const pits = buildPits(track, clearance)
   const objects = [
     ...buildBlocks(blocks.flatMap(massing), clearance),
+    ...buildSkyline(towers, middle),
+    ...buildStreets(clock, (x, z) => clearance(x, z) < 26 || isTaken(x, z)),
     landmarks,
     water.mesh,
     ...stands.objects,

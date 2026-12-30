@@ -280,33 +280,16 @@ export const CIVIC: readonly Civic[] = [
   },
 ]
 
-/** The towers and the malls behind, drawn as ordinary buildings. */
+/** The malls and offices behind, drawn as ordinary buildings. Towers are in `skyline.ts`. */
 export const CIVIC_BLOCKS: readonly Block[] = [
-  // Raffles City and its hotels.
+  // The mall under Raffles City.
   { x: -1174, z: 405, width: 150, depth: 150, height: 30, heading: 0.76, facade: FACADE.podium },
-  { x: -1180, z: 335, width: 44, depth: 36, height: 226, heading: 0.76, facade: FACADE.hotel },
-  { x: -1180, z: 335, width: 36, depth: 44, height: 226.4, heading: 0.76, facade: FACADE.hotel },
-  { x: -1210, z: 441, width: 39, depth: 40, height: 158, heading: 1.54, facade: FACADE.glass },
-  { x: -1124, z: 425, width: 104, depth: 51, height: 88, heading: 0.74, facade: FACADE.hotel },
   // The new Supreme Court and its disc, and Parliament.
   { x: -1524, z: 54, width: 78, depth: 118, height: 27, heading: 0.64, facade: FACADE.glass },
   { x: -1575, z: -150, width: 65, depth: 35, height: 15, heading: 0.76, facade: FACADE.podium },
   { x: -1578, z: -89, width: 43, depth: 100, height: 15, heading: 0.74, facade: FACADE.podium },
-  { x: -1476, z: 276, width: 36, depth: 36, height: 111, heading: 0.6, facade: FACADE.glass },
   // What the Esplanade's shells stand on.
   { x: -1004, z: -84, width: 100, depth: 62, height: 7, heading: 0.99, facade: FACADE.podium },
-  // Raffles Place: Maybank, Bank of China, and the towers behind the Fullerton.
-  { x: -1385, z: -474, width: 38, depth: 30, height: 175, heading: 1.26, facade: FACADE.glass },
-  { x: -1420, z: -488, width: 31, depth: 34, height: 168, heading: 1.26, facade: FACADE.flats },
-  { x: -1460, z: -508, width: 31, depth: 64, height: 174, heading: 0.22, facade: FACADE.glass },
-  { x: -1366, z: -573, width: 51, depth: 34, height: 95, heading: 0.42, facade: FACADE.glass },
-  { x: -1424, z: -563, width: 43, depth: 34, height: 148, heading: 0.16, facade: FACADE.glass },
-  { x: -1460, z: -608, width: 40, depth: 41, height: 190, heading: 1.04, facade: FACADE.flats },
-  { x: -1543, z: -510, width: 36, depth: 36, height: 162, heading: 1.02, facade: FACADE.glass },
-  { x: -1651, z: -489, width: 34, depth: 34, height: 280, heading: 0.22, facade: FACADE.glass },
-  { x: -1564, z: -593, width: 43, depth: 42, height: 283, heading: 0.22, facade: FACADE.glass },
-  { x: -1610, z: -578, width: 44, depth: 44, height: 209, heading: 0.24, facade: FACADE.glass },
-  { x: -1745, z: -488, width: 39, depth: 28, height: 188, heading: 0.6, facade: FACADE.flats },
 ]
 
 /** Open ground nothing may be invented on: middle and radius, m. */

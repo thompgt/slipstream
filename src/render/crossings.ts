@@ -14,34 +14,21 @@ import { FACADE, type Block } from './facade'
 import { sampleAt } from './paint'
 import { offsetPoint, wallAt } from './trackside'
 
-/** Fitted boxes in the track's own metres: middle, size and turn. */
+/** Fitted boxes in the track's own metres: middle, size and turn. Towers are in `skyline.ts`. */
 const KNOWN: readonly Block[] = [
-  // Millenia Walk, and the two towers behind it.
+  // Millenia Walk.
   { x: -442, z: 122, width: 81, depth: 160, height: 17, heading: 0, facade: FACADE.podium },
   { x: -504, z: 128, width: 32, depth: 119, height: 17, heading: 0.18, facade: FACADE.podium },
-  { x: -416, z: 159, width: 42, depth: 42, height: 223, heading: 0.62, facade: FACADE.glass },
-  { x: -405, z: 249, width: 44, depth: 44, height: 158, heading: 0.62, facade: FACADE.glass },
-  // The Conrad and the shops under it.
+  // The shops under the Conrad.
   { x: -606, z: 132, width: 65, depth: 95, height: 20, heading: 0.66, facade: FACADE.podium },
-  { x: -601, z: 157, width: 34, depth: 86, height: 118, heading: 1.5, facade: FACADE.flats },
   { x: -678, z: 174, width: 38, depth: 73, height: 16, heading: 0.66, facade: FACADE.podium },
-  // Suntec: the convention centre along the road, its five towers behind.
+  // Suntec convention centre, along the road.
   { x: -744, z: 302, width: 153, depth: 183, height: 28, heading: 0.66, facade: FACADE.podium },
-  { x: -454, z: 460, width: 40, depth: 60, height: 181, heading: 0.7, facade: FACADE.glass },
-  { x: -443, z: 396, width: 40, depth: 60, height: 181, heading: 0.4, facade: FACADE.glass },
-  { x: -520, z: 513, width: 36, depth: 60, height: 181, heading: 0, facade: FACADE.glass },
-  { x: -580, z: 500, width: 36, depth: 60, height: 181, heading: 0, facade: FACADE.glass },
-  // The Ritz-Carlton, the Mandarin Oriental and the Pan Pacific.
+  // The foot of the Ritz-Carlton.
   { x: -473, z: -71, width: 86, depth: 88, height: 15, heading: 1.46, facade: FACADE.podium },
-  { x: -472, z: -71, width: 105, depth: 19, height: 120, heading: 0.66, facade: FACADE.flats },
-  { x: -668, z: -30, width: 70, depth: 74, height: 76, heading: 0.66, facade: FACADE.hotel },
-  { x: -820, z: 63, width: 58, depth: 62, height: 80, heading: 0.68, facade: FACADE.hotel },
-  { x: -796, z: 96, width: 95, depth: 19, height: 80, heading: 0.66, facade: FACADE.hotel },
   // One Raffles Link, and South Beach.
   { x: -921, z: 166, width: 55, depth: 163, height: 40, heading: 0.52, facade: FACADE.glass },
   { x: -902, z: 369, width: 25, depth: 59, height: 20, heading: 0.64, facade: FACADE.podium },
-  { x: -858, z: 428, width: 26, depth: 34, height: 190, heading: 0.64, facade: FACADE.glass },
-  { x: -878, z: 402, width: 26, depth: 30, height: 178, heading: 0.64, facade: FACADE.glass },
   // The car park beside the Flyer.
   { x: -213, z: -132, width: 42, depth: 148, height: 10, heading: 0.48, facade: FACADE.podium },
 ]

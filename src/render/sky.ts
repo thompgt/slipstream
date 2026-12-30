@@ -10,7 +10,7 @@
  * string of lights running along the bodywork.
  *
  * The dome is a gradient. Singapore's sky at 8pm is never black; the city lights
- * the haze from underneath, so the horizon is a dull orange and the top is navy.
+ * the haze from underneath, so the horizon is a dull brown-grey and the top is navy.
  */
 
 import * as THREE from 'three'
@@ -35,7 +35,7 @@ export const SKY = {
   zenith: 0x050914,
   horizon: 0x222a3a,
   /** City light on the haze, just above the skyline. */
-  glow: 0x70492a,
+  glow: 0x4d4038,
 } as const
 
 /** Unit vector from the scene toward the key light. */
