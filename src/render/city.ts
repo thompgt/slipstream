@@ -221,7 +221,11 @@ function buildLandmarks(): THREE.Mesh {
   return mesh
 }
 
-function insidePolygon(polygon: readonly { x: number; z: number }[], x: number, z: number): boolean {
+function insidePolygon(
+  polygon: readonly { x: number; z: number }[],
+  x: number,
+  z: number,
+): boolean {
   let inside = false
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i]!
