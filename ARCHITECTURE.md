@@ -325,6 +325,8 @@ slipstream/
     │   ├── gpuClock.ts         # how long the card took, where the browser will say
     │   ├── pacing.ts           # ← drops resolution only when the card is what is late
     │   ├── facade.ts           # buildings: podiums and setbacks, with rooms behind the glass
+    │   ├── skyline.ts          # the real towers, raised from surveyed outlines (skylineSurvey.ts)
+    │   ├── streets.ts          # streets beyond the fence, with lamps and traffic (streetSurvey.ts)
     │   ├── water.ts            # the bay, reflecting a picture of the city taken once at load
     │   ├── surfaceTexture.ts   # procedural grain and stone relief, shared by the road and terrain
     │   ├── budget.test.ts      # ← draw calls and triangles in the worst view of the lap, with six cars
