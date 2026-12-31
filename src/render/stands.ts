@@ -126,8 +126,8 @@ function terrace(): THREE.BufferGeometry {
         .translate(out + 0.24, y + 0.34, 0),
     )
   }
-  const paint = (part: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
-    const [r, g, b] = linear(hex)
+  const paint = (part: THREE.BufferGeometry, hex: number, power = 1): THREE.BufferGeometry => {
+    const [r, g, b] = linear(hex).map((v) => v * power) as [number, number, number]
     const count = part.getAttribute('position').count
     const colours = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) colours.set([r, g, b], i * 3)
@@ -137,7 +137,8 @@ function terrace(): THREE.BufferGeometry {
   return mergeGeometries([
     ...parts.map((part, i) => paint(part, [0x6a6d70, 0x35383b, 0x2f4f80][i % 3]!)),
     paint(new THREE.BoxGeometry(0.3, 2.6, LENGTH).translate(0, 1.3, 0), 0x74787d),
-    paint(new THREE.BoxGeometry(0.1, 0.07, LENGTH).translate(-0.05, 3.2, 0), 0xb8bcc0),
+    // The rail along the front has a strip of light under it, brighter than white.
+    paint(new THREE.BoxGeometry(0.1, 0.07, LENGTH).translate(-0.05, 3.2, 0), 0xdfeaff, 3.2),
     paint(new THREE.BoxGeometry(0.12, 1.1, LENGTH).translate(DEPTH + 0.2, RISE + 3, 0), 0x74787d),
     // Scaffold legs under the back, and a stair at the end of each length.
     ...[-LENGTH / 2, 0].map((z) =>

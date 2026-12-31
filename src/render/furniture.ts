@@ -47,8 +47,20 @@ function softBlock(): THREE.BufferGeometry {
   const front = new THREE.BufferGeometry()
   front.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   front.computeVertexNormals()
+  // Lit as if it bulged: a cushion, and not a crate.
+  const normal = front.getAttribute('normal')
+  const bulge = new THREE.Vector3()
+  for (let i = 0; i < normal.count; i++) {
+    bulge.fromBufferAttribute(normal, i)
+    bulge.z += Math.sign(positions[i * 3 + 2]!) * 0.7
+    bulge.y += (positions[i * 3 + 1]! - 0.6) * 0.6
+    normal.setXYZ(i, ...bulge.normalize().toArray())
+  }
   // The strap that ties it to the next.
-  const strap = new THREE.BoxGeometry(0.03, 0.1, BLOCK).toNonIndexed().translate(-0.18, 0.3, 0)
+  const strap = new THREE.PlaneGeometry(BLOCK, 0.1)
+    .toNonIndexed()
+    .rotateY(-Math.PI / 2)
+    .translate(-0.19, 0.3, 0)
   return mergeGeometries([dressed(front, white, { part: 1 }), dressed(strap, [0.02, 0.02, 0.025])])
 }
 
@@ -64,7 +76,7 @@ export function buildFurniture(track: TrackData): THREE.Object3D[] {
     if (corner.runoff < SOFT) continue
     const side = -corner.side
     let last: [number, number] | null = null
-    for (let at = corner.from - 6; at < corner.to + 14; at += 0.25) {
+    for (let at = corner.from - 6; at < corner.to + 14; at += 0.05) {
       // Between samples, or the blocks step where the wall curves.
       const here = Math.floor(at / track.spacing) * track.spacing
       const t = (at - here) / track.spacing
