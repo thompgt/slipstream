@@ -16,7 +16,7 @@ export interface CarFeatures {
   hybrid: boolean
   /** Wings that open on the straights. */
   activeAero: boolean
-  /** Boost that builds up, so worth showing. */
+  /** Boost that builds up, so it is shown. */
   turbo: boolean
   halo: boolean
   gearbox: 'paddles' | 'lever'

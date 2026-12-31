@@ -55,7 +55,7 @@ npm run dev
 ```
 
 Then open the printed URL. Add `?car=mclaren-1988` for the 1988 McLaren MP4/4: turbo lag, no
-battery and no moving wings. Its cockpit is still the Ferrari's.
+battery and no moving wings.
 
 | Action                | Keyboard        | Gamepad    |
 | --------------------- | --------------- | ---------- |

@@ -67,7 +67,7 @@ function createMaterials(road: RoadFrame, model: CarModel) {
     screen: new THREE.MeshPhysicalMaterial({
       color: 0x08090b,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.4,
       depthWrite: false,
       roughness: 0.05,
       clearcoat: 1,

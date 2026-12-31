@@ -21,7 +21,7 @@ import {
   type CarModel,
   type MaterialName,
 } from '../carKit'
-import { buildCockpit } from '../cockpit'
+import { buildCockpit1988 } from '../cockpit1988'
 import { buildHelmet, SENNA } from '../helmet'
 import { random } from '../random'
 import {
@@ -87,7 +87,7 @@ const planV = (x: number): number =>
   PLAN.from + ((x / PLAN.halfWidth + 1) / 2) * (PLAN.to - PLAN.from)
 
 /** Where the red round the cockpit starts and stops, z, low down and at the top. */
-const COLLAR = { front: [1.5, 1.32], point: 0.98, back: [0.625, 0.625] } as const
+const COLLAR = { front: [1.5, 1.32], point: 0.98, back: [0.9, 0.62] } as const
 /** The same for the red at the back: z at the floor, and at the top of the car. */
 const STERN = [-0.42, -1.2] as const
 
@@ -279,7 +279,7 @@ const NOSE: Section[] = [
   { z: 1.4, halfWidth: 0.196, bottom: 0.09, top: 0.448, squareness: 5 },
   { z: 1.1, halfWidth: 0.245, bottom: 0.085, top: 0.52, squareness: 5 },
   { z: 0.85, halfWidth: 0.285, bottom: 0.08, top: 0.56, squareness: 5 },
-  { z: 0.6, halfWidth: 0.305, bottom: 0.075, top: 0.572, squareness: 5 },
+  { z: 0.622, halfWidth: 0.305, bottom: 0.075, top: 0.572, squareness: 5 },
 ]
 
 /** The bottom of the tub, under the driver. Open above. */
@@ -391,6 +391,17 @@ function buildBodywork(bucket: Bucket): void {
     plate(0.44, 0.22, 0.03, [0, 0.43, 0.6]),
     plate(0.2, 0.08, 0.05, [0, 0.56, -0.15]),
   )
+
+  // The black strip the windscreen is bolted down through.
+  const foot = Array.from({ length: 17 }, (_, i) => {
+    const theta = (i / 16) * Math.PI
+    return new THREE.Vector3(
+      0.268 * Math.cos(theta),
+      0.566 - 0.029 * Math.sin(theta) ** 2,
+      0.48 + 0.55 * Math.sin(theta) ** 0.8,
+    )
+  })
+  bucket.carbon.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(foot), 40, 0.007, 6, false))
 
   // Mirrors: small red pods on stalks either side of the screen.
   both(
@@ -606,8 +617,7 @@ export const mclaren1988: CarModel = {
   rainLight: () => plate(0.08, 0.06, 0.03, [0, 0.27, -1.89]),
   screen,
   pillar: null,
-  // The 2026 car's wheel and dash, until this one has its own.
-  cockpit: buildCockpit,
+  cockpit: buildCockpit1988,
   helmet: () => buildHelmet(SENNA),
   head: [0, 0.7, 0.02],
 }
