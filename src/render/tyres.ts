@@ -19,6 +19,20 @@ const ROWS = POINTS * 2 - 1
 /** Height on the sheet of profile point `i`, which may be a fraction. */
 const row = (i: number): number => SHEET.height * (1 - i / ROWS)
 
+/** What is written on the tyre wall. */
+export interface TyreStyle {
+  /** Moulded between the names, small. */
+  mark: string
+  /** The name's colour, and the band it smears into when the wheel turns. */
+  colour: string
+  smear: string
+  /** Height of the name on the sheet, pixels, and the profile point it is centred on. */
+  size: number
+  at: number
+  /** A coloured line round the wall, broken for the name. */
+  band: boolean
+}
+
 export function tyreGeometry(
   radius: number,
   width: number,
@@ -26,11 +40,15 @@ export function tyreGeometry(
 ): THREE.BufferGeometry {
   const half = width / 2
   const shoulder = 0.026
+  // Low walls belong to 18-inch wheels. On 13-inch ones the wall is nearly half the
+  // radius, and its points are spread evenly to leave room for the lettering.
+  const tall = rimRadius < radius * 0.6
+  const wall = (t: number): number => rimRadius + (radius - rimRadius) * t
   const side: [number, number][] = [
     [rimRadius * 0.99, half - 0.022],
-    [radius * 0.74, half - 0.004],
-    [radius * 0.83, half],
-    [radius * 0.905, half - 0.001],
+    [tall ? wall(0.2) : radius * 0.74, half - 0.004],
+    [tall ? wall(0.42) : radius * 0.83, half],
+    [tall ? wall(0.64) : radius * 0.905, half - 0.001],
     [radius - shoulder * 0.7, half - 0.007],
     [radius - 0.006, half - shoulder],
     [radius, half - shoulder * 2.2],
@@ -44,7 +62,7 @@ export function tyreGeometry(
   return geometry
 }
 
-function paint(g: CanvasRenderingContext2D, turning: boolean, mark: string): void {
+function paint(g: CanvasRenderingContext2D, turning: boolean, style: TyreStyle): void {
   const { width, height } = SHEET
   const dice = random(0x7b1e)
   g.fillStyle = '#191919'
@@ -67,7 +85,7 @@ function paint(g: CanvasRenderingContext2D, turning: boolean, mark: string): voi
     }
   }
 
-  const yellow = turning ? 'rgba(178,146,20,0.34)' : '#b59312'
+  const colour = turning ? style.smear : style.colour
   for (const flip of [false, true]) {
     g.save()
     // Written backwards: the renderer mirrors the whole scene once.
@@ -82,26 +100,28 @@ function paint(g: CanvasRenderingContext2D, turning: boolean, mark: string): voi
     g.fillStyle = 'rgba(70,70,70,0.5)'
     for (const at of [1.05, 3.55]) g.fillRect(0, row(at), width, 1.5)
     if (turning) {
-      g.fillStyle = yellow
+      g.fillStyle = colour
       g.fillRect(0, row(3.25), width, row(1.7) - row(3.25))
     } else {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       for (let i = 0; i < 2; i++) {
         const x = width * (0.25 + i * 0.5)
-        g.fillStyle = yellow
-        g.font = 'italic 900 52px Arial, sans-serif'
-        g.fillText('SLIPSTREAM', x, row(2.45))
+        g.fillStyle = colour
+        g.font = `italic 900 ${style.size}px Arial, sans-serif`
+        g.fillText('SLIPSTREAM', x, row(style.at))
         // The coloured band, broken for the name.
-        g.lineWidth = 7
-        g.strokeStyle = yellow
-        g.beginPath()
-        g.moveTo(x + 230, row(2.9))
-        g.lineTo(x + width / 2 - 230, row(2.9))
-        g.stroke()
+        if (style.band) {
+          g.lineWidth = 7
+          g.strokeStyle = colour
+          g.beginPath()
+          g.moveTo(x + 230, row(2.9))
+          g.lineTo(x + width / 2 - 230, row(2.9))
+          g.stroke()
+        }
         g.fillStyle = 'rgba(150,150,146,0.75)'
         g.font = '700 21px Arial, sans-serif'
-        g.fillText(mark, x + width / 4, row(2.1))
+        g.fillText(style.mark, x + width / 4, row(2.1))
       }
     }
     g.restore()
@@ -115,10 +135,9 @@ export interface TyreRubber {
   dispose: () => void
 }
 
-/** @param mark What is moulded into the wall between the names. */
-export function tyreRubber(mark: string): TyreRubber {
+export function tyreRubber(style: TyreStyle): TyreRubber {
   const sheets = [false, true].map((turning) => {
-    const sheet = paintTexture(SHEET.width, SHEET.height, (g) => paint(g, turning, mark))
+    const sheet = paintTexture(SHEET.width, SHEET.height, (g) => paint(g, turning, style))
     if (sheet) sheet.wrapS = THREE.RepeatWrapping
     return sheet
   })
