@@ -21,6 +21,7 @@ import { createSurfaceQuery, createWallQuery } from './track/barriers'
 import { marinaBay } from './track/circuits/marinaBay'
 import { buildTrackIndex } from './track/query'
 import { cameraSetup } from './render/cameraSetup'
+import { CAR_MODELS } from './render/cars'
 import { createRenderer } from './render/renderer'
 import { createDebugOverlay } from './ui/debugOverlay'
 import { createHud } from './ui/hud'
@@ -55,7 +56,7 @@ const walls = createWallQuery(trackIndex)
 const surfaces = createSurfaceQuery(trackIndex)
 
 const input = createInputSampler(window)
-const renderer = createRenderer(document.body, { track })
+const renderer = createRenderer(document.body, { car: CAR_MODELS[carId], track })
 const overlay = createDebugOverlay(debugElement)
 // Tuning telemetry, not a dashboard. Backquote brings it back.
 overlay.toggle()

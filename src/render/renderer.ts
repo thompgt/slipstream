@@ -19,7 +19,8 @@ import { lerp, lerpAngle } from '../core/math'
 import type { World } from '../core/world'
 import { buildTrackIndex, createTrackPosition, locate } from '../track/query'
 import type { TrackData } from '../track/spline'
-import { buildCarMesh, CAR } from './carMesh'
+import type { CarModel } from './carKit'
+import { buildCarMesh } from './carMesh'
 import { cameraSetup, type CameraSetup } from './cameraSetup'
 import { approach, bodyAttitude, carMotion, wheelAngles } from './carMotion'
 import {
@@ -79,6 +80,8 @@ export interface Inspection {
 }
 
 export interface RendererOptions {
+  /** The car the player is in. */
+  car: CarModel
   /** The circuit to draw. Without one, the grid fallback is used. */
   track?: TrackData
   tuning?: CameraSetup
@@ -102,8 +105,8 @@ const SHADOW_MAP_SIZE = 2048
 /** Furthest the chase camera may fall behind where it wants to be, m. */
 const MAX_LAG = 3.5
 
-export function createRenderer(canvasParent: HTMLElement, options: RendererOptions = {}): Renderer {
-  const { track } = options
+export function createRenderer(canvasParent: HTMLElement, options: RendererOptions): Renderer {
+  const { car: model, track } = options
   const tuning = options.tuning ?? cameraSetup
 
   // No antialiasing of the canvas itself: the scene is smoothed in its own target
@@ -236,7 +239,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
 
   city?.reflect(renderer, scene, sky)
 
-  const carMesh = buildCarMesh()
+  const carMesh = buildCarMesh(model)
   const car = carMesh.group
   car.traverse((object) => {
     if (object instanceof THREE.Mesh) {
@@ -266,8 +269,8 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   let lastFrameTime = performance.now()
 
   let view: View = 'helmet'
-  const head = createHead()
-  const visor = buildVisor()
+  const head = createHead(model.eye)
+  const visor = buildVisor(model.visor)
   scene.add(visor.mesh)
   const showView = (): void => {
     const inside = view === 'helmet'
@@ -348,8 +351,8 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         // attitude below leans the car without tilting the tyres off the road.
         const telemetry = player.telemetry
         const wheels = wheelAngles(player.input.steer, telemetry.speed, dt, {
-          front: CAR.frontTyreRadius,
-          rear: CAR.rearTyreRadius,
+          front: model.dimensions.frontTyreRadius,
+          rear: model.dimensions.rearTyreRadius,
         })
         for (const steered of carMesh.steering) steered.rotation.y = wheels.steer
         for (const [i, spin] of carMesh.spinning.entries()) {
@@ -391,7 +394,9 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         }
 
         const inside = view === 'helmet'
-        const rig = inside ? head.update(player, dt) : rigFor(view as CameraView, tuning)
+        const rig = inside
+          ? head.update(player, dt)
+          : rigFor(view as CameraView, tuning, model.onboard)
         if (inside) visor.update(player, dt)
         // The onboard rigs ride the body, so they get the smoothed lean the
         // bodywork is already using rather than the solver's raw accelerations.
@@ -487,7 +492,7 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
       cameraInitialised = false
       return view
     },
-    view: () => (view === 'helmet' ? head.rig : rigFor(view, tuning)),
+    view: () => (view === 'helmet' ? head.rig : rigFor(view, tuning, model.onboard)),
     dispose() {
       // The circuit is the one large allocation here — a few megabytes of
       // buffers that the GPU keeps until it is told otherwise.

@@ -251,37 +251,37 @@ export function shadeBodywork(
   material.customProgramCacheKey = () => `bodywork ${polish} ${weave}`
 }
 
+/** Where a car keeps the light off the road, in its own axes. Right side only: it mirrors. */
+export interface ContactShadow {
+  /** Size of the whole patch, m. */
+  width: number
+  length: number
+  /** Rounded boxes, fading to nothing over `soft` metres. The darkest one wins. */
+  patches: {
+    dark: number
+    x: number
+    z: number
+    halfWidth: number
+    halfLength: number
+    soft: number
+  }[]
+}
+
 /** The soft dark patch a floodlit car sits in: light from every side, but not under it. */
-export function contactShadow(): THREE.Mesh {
+export function contactShadow({ width, length, patches }: ContactShadow): THREE.Mesh {
   const size = { x: 64, z: 160 }
-  const [width, length] = [2.9, 6.4]
   const data = new Uint8Array(size.x * size.z * 4)
-  /** 1 well inside a rounded box, 0 well outside. */
-  const box = (
-    x: number,
-    z: number,
-    cx: number,
-    cz: number,
-    w: number,
-    l: number,
-    soft: number,
-  ) => {
-    const dx = Math.max(Math.abs(x - cx) - w, 0)
-    const dz = Math.max(Math.abs(z - cz) - l, 0)
-    const t = Math.max(0, 1 - Math.hypot(dx, dz) / soft)
-    return t * t
-  }
   for (let j = 0; j < size.z; j++) {
     for (let i = 0; i < size.x; i++) {
       const x = Math.abs(((i + 0.5) / size.x - 0.5) * width)
       const z = ((j + 0.5) / size.z - 0.5) * length
-      const dark = Math.max(
-        0.8 * box(x, z, 0, -0.45, 0.6, 1.35, 0.5),
-        0.5 * box(x, z, 0, 2.6, 0.8, 0.12, 0.4),
-        0.45 * box(x, z, 0, 1.4, 0.15, 1.1, 0.5),
-        0.95 * box(x, z, 0.81, 1.55, 0.09, 0.05, 0.3),
-        0.95 * box(x, z, 0.76, -1.85, 0.14, 0.05, 0.34),
-      )
+      let dark = 0
+      for (const patch of patches) {
+        const dx = Math.max(Math.abs(x - patch.x) - patch.halfWidth, 0)
+        const dz = Math.max(Math.abs(z - patch.z) - patch.halfLength, 0)
+        const near = Math.max(0, 1 - Math.hypot(dx, dz) / patch.soft)
+        dark = Math.max(dark, patch.dark * (near * near))
+      }
       data[(j * size.x + i) * 4 + 3] = Math.round(dark * 235)
     }
   }
