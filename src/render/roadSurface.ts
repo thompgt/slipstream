@@ -176,7 +176,7 @@ export function roadMaterial(over = false): THREE.MeshStandardMaterial {
           reflectedLight.directDiffuse +=
             LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 0.82;
           reflectedLight.directSpecular +=
-            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.1;
+            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.16, vAcross.w) * 0.15;
         }
         `,
       )

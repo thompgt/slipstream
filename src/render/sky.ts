@@ -10,10 +10,12 @@
  * string of lights running along the bodywork.
  *
  * The dome is a gradient. Singapore's sky at 8pm is never black; the city lights
- * the haze from underneath, so the horizon is a dull brown-grey and the top is navy.
+ * the haze from underneath, so the horizon is a dull brown-grey, the top is navy, and
+ * what cloud there is shows as a dim orange underside.
  */
 
 import * as THREE from 'three'
+import { NOISE_GLSL } from './lampLight'
 
 export const FLOOD = {
   /** Degrees above the horizon. High, so shadows are short and under the car. */
@@ -26,9 +28,9 @@ export const FLOOD = {
    */
   colour: 0xfffdfa,
   /** Bounce from asphalt and concrete. Never zero, or shadows go black. */
-  fill: 0.9,
+  fill: 0.6,
   /** Strength of the lamp reflections. */
-  environment: 0.75,
+  environment: 0.9,
 } as const
 
 export const SKY = {
@@ -62,10 +64,18 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 horizon;
   uniform vec3 glow;
   varying vec3 vDirection;
+  ${NOISE_GLSL}
   void main() {
     float height = clamp(normalize(vDirection).y, 0.0, 1.0);
     vec3 sky = mix(horizon, zenith, pow(height, 0.4));
-    sky += glow * exp(-height * 14.0) * 0.55;
+    sky += glow * exp(-height * 9.0) * 0.6;
+    // Broken cloud, flat underneath: seen edge on near the horizon, where it closes up.
+    vec2 at = vDirection.xz / (height + 0.09);
+    float cloud = 0.55 * noise21(at * 1.3) + 0.3 * noise21(at * 2.9 + 7.0) + 0.15 * noise21(at * 6.3);
+    cloud = smoothstep(0.42, 0.85, cloud) * smoothstep(0.0, 0.12, height);
+    sky += glow * cloud * 0.34 * (1.0 - 0.6 * height);
+    // One step of eight bits is a visible ring in a sky this dark.
+    sky += (hash21(gl_FragCoord.xy) - 0.5) / 700.0;
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

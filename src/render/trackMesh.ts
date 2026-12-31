@@ -37,8 +37,8 @@ const KERB_RAMP = 3
 const KERB_BLOCK = 1.5
 
 const COLOURS: Record<SurfaceType | 'line', number> = {
-  asphalt: 0x474645,
-  concrete: 0x5b5a57,
+  asphalt: 0x373738,
+  concrete: 0x504f4c,
   kerb: 0xb03428,
   grass: 0x2c4426,
   gravel: 0x8d7f61,
