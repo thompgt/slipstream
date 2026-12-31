@@ -58,8 +58,10 @@ export const LAMP_GLSL = /* glsl */ `
       float nh = max(dot(n, h), 0.0);
       float d = nh * nh * (a2 - 1.0) + 1.0;
       float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(h, toEye), 0.0), 5.0);
-      // Each fades out before the next takes its place, or the sheen is in steps.
-      float share = 1.5 - abs(nearest + float(i) - where);
+      // Each fades out before the next takes its place, and what they add up to never
+      // changes. Otherwise the sheen is in steps.
+      float gap = abs(nearest + float(i) - where);
+      float share = 2.6 * (gap < 0.5 ? 0.75 - gap * gap : 0.5 * (1.5 - gap) * (1.5 - gap));
       total += share * a2 / (d * d) * fresnel * max(dot(n, toLamp), 0.0);
     }
     return total;

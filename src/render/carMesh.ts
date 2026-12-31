@@ -416,7 +416,7 @@ export function buildCarMesh(model: CarModel): CarMesh {
       heat.value.set(front, rear)
     },
     setRainLight(level) {
-      materials.light.emissiveIntensity = level * 6
+      materials.light.emissiveIntensity = level * 4
     },
     dispose() {
       group.traverse((object) => {
