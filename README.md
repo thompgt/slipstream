@@ -4,7 +4,8 @@ A Formula 1 simulator that runs in the browser, built out in the open. You sit b
 visor of Charles Leclerc's 2026 Ferrari and drive Marina Bay at night, on a hand-written
 vehicle model.
 
-An unofficial fan project. Not affiliated with Formula 1, Ferrari or Charles Leclerc.
+An unofficial fan project. Not affiliated with Formula 1, Ferrari, McLaren,
+Charles Leclerc or the estate of Ayrton Senna.
 
 TypeScript · Vite · Three.js · custom vehicle physics · no install, static deploy.
 
@@ -53,7 +54,9 @@ npm install
 npm run dev
 ```
 
-Then open the printed URL.
+Then open the printed URL and choose a car: the 2026 Ferrari, or the 1988 McLaren MP4/4 with
+turbo lag, no battery and no moving wings. The choice and each car's best lap are kept in the
+browser. `?car=ferrari-2026` or `?car=mclaren-1988` in the address skips the question.
 
 | Action                | Keyboard        | Gamepad    |
 | --------------------- | --------------- | ---------- |
@@ -66,6 +69,7 @@ Then open the printed URL.
 | Traction control, ABS | H               |            |
 | Camera                | C               |            |
 | Restart               | R               |            |
+| Change car            | V               |            |
 | Telemetry / tuning    | \` / T          |            |
 
 Gears start in automatic and both aids start on. Straight Mode opens only where the dash

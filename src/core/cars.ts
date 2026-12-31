@@ -8,7 +8,7 @@
  * adding an id here fails the typecheck until the car has its physics and its looks.
  */
 
-export type CarId = 'ferrari-2026'
+export type CarId = 'ferrari-2026' | 'mclaren-1988'
 
 /** What a car has, for code that has to do without it on the cars that do not. */
 export interface CarFeatures {
@@ -16,6 +16,8 @@ export interface CarFeatures {
   hybrid: boolean
   /** Wings that open on the straights. */
   activeAero: boolean
+  /** Boost that builds up, so it is shown. */
+  turbo: boolean
   halo: boolean
   gearbox: 'paddles' | 'lever'
 }
@@ -25,6 +27,8 @@ export interface CarInfo {
   year: number
   number: string
   driver: string
+  /** Two or three words each, for choosing between them. */
+  facts: readonly string[]
   features: CarFeatures
 }
 
@@ -38,8 +42,26 @@ export const CARS: Readonly<Record<CarId, CarInfo>> = {
     year: 2026,
     number: '16',
     driver: 'LECLERC',
-    features: { hybrid: true, activeAero: true, halo: true, gearbox: 'paddles' },
+    facts: ['Hybrid V6, battery Boost', '8 gears on paddles', 'Wings that open on straights'],
+    features: { hybrid: true, activeAero: true, turbo: false, halo: true, gearbox: 'paddles' },
+  },
+  'mclaren-1988': {
+    name: 'McLaren MP4/4',
+    year: 1988,
+    number: '12',
+    driver: 'SENNA',
+    facts: ['Turbo V6 that arrives late', '6 gears on a lever', 'Less grip, less downforce'],
+    features: { hybrid: false, activeAero: false, turbo: true, halo: false, gearbox: 'lever' },
   },
 }
 
 export const DEFAULT_CAR: CarId = 'ferrari-2026'
+
+export const isCarId = (text: string | null): text is CarId =>
+  text !== null && Object.hasOwn(CARS, text)
+
+/** The car a page address asks for, `?car=mclaren-1988`, or null if it names none. */
+export function carFromAddress(query: string): CarId | null {
+  const asked = new URLSearchParams(query).get('car')
+  return isCarId(asked) ? asked : null
+}

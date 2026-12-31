@@ -5,11 +5,12 @@
  * charge, so all that is left to put on the glass is the clock.
  */
 
+import type { CarFeatures } from '../core/cars'
 import { BATTERY_CAPACITY, type Car } from '../core/world'
 
 export interface HudState {
   car: Car
-  /** Show gear, speed and battery as well as the clock. */
+  /** Show gear, speed and power as well as the clock. */
   instruments: boolean
   lap: number
   current: string
@@ -22,16 +23,21 @@ export interface Hud {
   update: (state: HudState) => void
 }
 
-const CONTROLS = [
+const controls = (has: CarFeatures): string[] => [
   'W A S D or arrows to drive.  E up a gear, Q down.  G switches automatic gears.',
-  'Shift for Boost.  Space for Straight Mode, where the dash says READY.',
-  'H traction control and ABS.  C camera.  R restart.',
+  [
+    has.hybrid ? 'Shift for Boost.' : '',
+    has.activeAero ? 'Space for Straight Mode, where the dash says READY.' : '',
+  ]
+    .filter(Boolean)
+    .join('  '),
+  'H traction control and ABS.  C camera.  R restart.  V changes car.',
 ]
 
 /** Speed, m/s, at which someone has clearly found the controls. */
 const MOVING = 25
 
-export function createHud(parent: HTMLElement): Hud {
+export function createHud(parent: HTMLElement, has: CarFeatures): Hud {
   const root = document.createElement('div')
   root.id = 'hud'
 
@@ -49,7 +55,7 @@ export function createHud(parent: HTMLElement): Hud {
   const instruments = block('instruments')
   const keys = document.createElement('div')
   keys.className = 'keys'
-  for (const line of CONTROLS) {
+  for (const line of controls(has).filter(Boolean)) {
     const row = document.createElement('div')
     row.textContent = line
     keys.append(row)
@@ -75,7 +81,13 @@ export function createHud(parent: HTMLElement): Hud {
       const wings = car.wings > 0.5 ? 'Straight Mode' : car.wingsAllowed ? 'Wings ready' : ''
       write(
         instruments.detail,
-        [`Gear ${car.gear}`, `Battery ${charge}%`, car.input.boost ? 'Boost' : '', wings]
+        [
+          `Gear ${car.gear}`,
+          has.hybrid ? `Battery ${charge}%` : '',
+          has.turbo ? `Turbo ${Math.round(car.turboBoost * 100)}%` : '',
+          has.hybrid && car.input.boost ? 'Boost' : '',
+          has.activeAero ? wings : '',
+        ]
           .filter(Boolean)
           .join('\n'),
       )

@@ -269,6 +269,7 @@ slipstream/
     │   ├── tyre.ts             # slip curve, load sensitivity, axle grip
     │   ├── suspension.ts       # vertical load per wheel, roll
     │   ├── gearbox.ts          # torque curve + shift logic
+    │   ├── turbo.ts            # ← boost that arrives late, for cars with a turbo
     │   ├── collision.ts        # ← barriers: push out, absorb, scrub, spin
     │   ├── collision.test.ts   # ← against a flat wall, not a circuit
     │   ├── regression.test.ts  # ← the frozen handling envelope
@@ -291,6 +292,7 @@ slipstream/
     │   └── index.ts            # keyboard + gamepad → InputState
     ├── ai/driver.ts            # placeholder — M4
     ├── game/
+    │   ├── memory.ts           # ← the last car and each car's best lap, between visits
     │   ├── race.ts             # ← locate, laps, lap times, standings, surface
     │   └── race.test.ts        # ← the start/finish wraparound, mostly
     ├── audio/engine.ts         # placeholder — M6
@@ -300,7 +302,7 @@ slipstream/
     │   ├── sky.ts              # gradient dome + the sun's elevation and colour
     │   ├── carMesh.ts          # ← any car, assembled: merged by material, wheels and flaps hung
     │   ├── carKit.ts           # ← what a car has to supply, and the parts cars share
-    │   ├── cars/               # ← each car's shape, livery, cockpit and cameras
+    │   ├── cars/               # ← each car's shape, livery, cockpit and cameras. Fetched when chosen
     │   ├── carMotion.ts        # ← steer/spin/lean tuning. Render-side, not the car.
     │   ├── trackside.ts        # walls, fences, footpaths, lawns, braking boards
     │   ├── carShade.ts         # crevices, carbon weave and the lamps sliding over the paint

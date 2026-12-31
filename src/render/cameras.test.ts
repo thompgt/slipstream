@@ -11,14 +11,16 @@
 
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { CAR } from './carMesh'
+import { ferrari2026 } from './cars/ferrari2026'
 import {
   CAMERA_VIEWS,
   cameraPose,
   cameraUp,
   fovFor,
   nextView,
-  rigFor,
+  rigFor as rigForCar,
+  type CameraRig,
+  type CameraView,
   roughness,
   shake,
   shakeAmount,
@@ -26,6 +28,10 @@ import {
   type CarPose,
 } from './cameras'
 import { cameraSetup } from './cameraSetup'
+
+const CAR = ferrari2026.dimensions
+const rigFor = (view: CameraView, setup = cameraSetup): CameraRig =>
+  rigForCar(view, setup, ferrari2026.onboard)
 
 const pose = (overrides: Partial<CarPose> = {}): CarPose => ({
   x: 0,

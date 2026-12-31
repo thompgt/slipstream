@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { marinaBay } from '../track/circuits/marinaBay'
 import { buildCarMesh } from './carMesh'
+import { CAR_MODELS } from './cars'
 import { buildCity } from './city'
 import { buildPaint } from './paint'
 import { inRange } from './pieces'
@@ -82,7 +83,7 @@ function measure(objects: THREE.Object3D[], view?: View): Cost {
   return { calls, triangles }
 }
 
-describe('scene budget at Marina Bay', () => {
+describe('scene budget at Marina Bay', async () => {
   const track = marinaBay()
   const city = buildCity(track)
   const scenery = [
@@ -93,7 +94,13 @@ describe('scene budget at Marina Bay', () => {
     ...buildTrackside(track, (x, z) => !city.isTaken(x, z)).objects,
     ...city.objects,
   ]
-  const car = measure([buildCarMesh().group])
+  const models = await Promise.all(Object.values(CAR_MODELS).map((load) => load()))
+  const cars = models.map((model) => measure([buildCarMesh(model).group]))
+  // The dearest of them, six times over.
+  const car: Cost = {
+    calls: Math.max(...cars.map((each) => each.calls)),
+    triangles: Math.max(...cars.map((each) => each.triangles)),
+  }
 
   const camera = new THREE.PerspectiveCamera(80, 16 / 9, 0.1, 4500)
   const views = track.samples
@@ -124,7 +131,7 @@ describe('scene budget at Marina Bay', () => {
     expect(worst('triangles') + car.triangles * GRID_SIZE).toBeLessThanOrEqual(MAX_TRIANGLES)
   })
 
-  it('keeps one car cheap enough to multiply', () => {
+  it('keeps any one car cheap enough to multiply', () => {
     // The whole point of merging the bodywork by material. If a car ever costs
     // more than this, a grid stops fitting and the cause is here, not in the
     // scenery.

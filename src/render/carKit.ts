@@ -12,6 +12,7 @@ import type { ContactShadow } from './carShade'
 import type { Cockpit } from './cockpit'
 import type { Helmet } from './helmet'
 import { loft, panel, type Station } from './shapes'
+import type { TyreStyle } from './tyres'
 
 /** Metres, with z = 0 somewhere near the driver and +z forward. */
 export interface CarDimensions {
@@ -44,6 +45,17 @@ export interface Flap {
   travel: number
 }
 
+/** The spokes of a wheel, both faces. */
+export interface RimStyle {
+  spokes: number
+  /** Width of one spoke, m. */
+  spokeWidth: number
+  /** Radians the second of each pair leans towards the first. 0 spaces them evenly. */
+  pairing: number
+  /** The nut in the middle. */
+  nut: number
+}
+
 type Colour = readonly [number, number, number]
 
 export interface CarModel {
@@ -55,18 +67,24 @@ export interface CarModel {
   /** The strip along the top of the visor, and the line under it. Linear RGB. */
   visor: { band: Colour; line: Colour }
   contact: ContactShadow
-  /** Moulded into the tyre wall, small. */
-  tyreMark: string
+  tyre: TyreStyle
+  rim: RimStyle
   /** Everything that never moves, sorted by what it is made of. */
   bodywork: (bucket: Bucket) => void
-  /** Projected onto the paint from the side: see `carMesh.ts`. */
   livery: () => THREE.CanvasTexture | null
+  /**
+   * Where each point of the paint is on the livery. Null projects it from the side:
+   * across is tail to nose and up is height. Three corners to a triangle, unshared.
+   */
+  wrap: ((paint: THREE.BufferGeometry) => void) | null
   /** One sheet of lettering, `LETTERING` in size, and the labels cut from it. */
   lettering: () => THREE.CanvasTexture | null
   labels: (paint: THREE.Mesh) => THREE.BufferGeometry[]
   flaps: Flap[]
   /** The red light at the back. */
   rainLight: () => THREE.BufferGeometry
+  /** A tinted windscreen, for the cars that have one. */
+  screen: (() => THREE.BufferGeometry) | null
   /** The halo's front leg, for the cars that have one. */
   pillar: (() => THREE.BufferGeometry) | null
   cockpit: () => Cockpit

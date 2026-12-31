@@ -22,9 +22,13 @@
 
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { buildCarMesh, CAR } from './carMesh'
+import { buildCarMesh } from './carMesh'
+import { ferrari2026 } from './cars/ferrari2026'
+import { mclaren1988 } from './cars/mclaren1988'
 import { loft } from './shapes'
 import { approach, bodyAttitude, carMotion, rollRate, steerAngle } from './carMotion'
+
+const CAR = ferrari2026.dimensions
 
 describe('CAR dimensions', () => {
   it('is a 2026-regulation car, not an eyeballed one', () => {
@@ -53,7 +57,7 @@ describe('CAR dimensions', () => {
 })
 
 describe('buildCarMesh', () => {
-  const car = buildCarMesh()
+  const car = buildCarMesh(ferrari2026)
 
   it('gives four wheels, two of which steer', () => {
     expect(car.spinning).toHaveLength(4)
@@ -110,6 +114,54 @@ describe('buildCarMesh', () => {
     expect(names).toContain('paint')
     expect(names).toContain('carbon')
     expect(names).toContain('metal')
+  })
+})
+
+describe('the 1988 car', () => {
+  const model = mclaren1988
+  const size = model.dimensions
+  const car = buildCarMesh(model)
+
+  it('has the published dimensions', () => {
+    expect(size.length).toBe(4.394)
+    expect(size.noseTip - size.tail).toBeCloseTo(size.length, 6)
+    expect(size.frontAxle - size.rearAxle).toBeCloseTo(2.875, 6)
+    // The front tyres are the widest part.
+    expect(size.frontWheel * 2 + size.frontTyreWidth).toBeCloseTo(size.width, 6)
+    expect(size.rearWheel * 2 + size.rearTyreWidth).toBeLessThan(size.width)
+  })
+
+  it('is built to them', () => {
+    const box = new THREE.Box3().setFromObject(car.group)
+    const built = box.getSize(new THREE.Vector3())
+    expect(built.x).toBeCloseTo(size.width, 2)
+    expect(built.z).toBeCloseTo(size.length, 1)
+    expect(built.y).toBeCloseTo(size.height, 1)
+    expect(box.min.y).toBeCloseTo(0, 2)
+  })
+
+  it('keeps the front wheels clear of the wing at full lock', () => {
+    // Its endplates reach back almost to the tyres.
+    const paint = car.body.children.find((child) => child.name === 'paint') as THREE.Mesh
+    const position = paint.geometry.getAttribute('position')
+    let endplate = Infinity
+    for (let i = 0; i < position.count; i++) {
+      const outboard = Math.abs(position.getX(i)) > 0.73 && position.getZ(i) > size.frontAxle
+      if (outboard) endplate = Math.min(endplate, position.getZ(i))
+    }
+    const reach = Math.hypot(size.frontTyreRadius, size.frontTyreWidth / 2)
+    expect(size.frontAxle + reach).toBeLessThan(endplate)
+  })
+
+  it('paints every face from somewhere on the sheet', () => {
+    const paint = car.body.children.find((child) => child.name === 'paint') as THREE.Mesh
+    const uv = paint.geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) {
+      expect(uv.getX(i)).toBeGreaterThanOrEqual(-0.001)
+      expect(uv.getX(i)).toBeLessThanOrEqual(1.001)
+      expect(uv.getY(i)).toBeGreaterThanOrEqual(0)
+      expect(uv.getY(i)).toBeLessThanOrEqual(1)
+    }
   })
 })
 

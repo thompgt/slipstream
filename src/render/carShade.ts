@@ -13,7 +13,8 @@ import { LAMP_GLSL } from './lampLight'
 
 /** Size of one cell of the grid the car is measured in, m. */
 const CELL = 0.035
-const HALF_WIDTH = 1.05
+/** Wide enough for the widest car, 2.134m over its tyres. */
+const HALF_WIDTH = 1.12
 const HEIGHT = 1.1
 const HALF_LENGTH = 2.9
 const NX = Math.ceil((HALF_WIDTH * 2) / CELL)

@@ -32,6 +32,10 @@ This document defines the next version: **Charles Leclerc's 2026 Ferrari at Mari
 Singapore, at night**, with the driving systems of a modern Codemasters F1 game. One car and
 one circuit, finished, before a second of either.
 
+_Changed December 2026:_ there is now a second car, the 1988 McLaren MP4/4, chosen on the start
+screen. It shares the physics model and the circuit, and it is the one exception: the Ferrari and
+Marina Bay are still what this document is about.
+
 The reference is _EA SPORTS F1 25: 2026 Season Pack_, which is how Codemasters shipped the
 2026 season; there is no separate "F1 2026" title [1].
 

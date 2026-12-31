@@ -1,25 +1,56 @@
 /**
- * Leclerc's 2026 helmet, seen from outside.
+ * The drivers' helmets, seen from outside.
  *
- * Red above, white below, baby blue between, and 16 on each side. The design is
- * drawn from descriptions of the real one rather than copied from it, and carries
- * none of its sponsors.
+ * The designs are drawn from descriptions and photographs of the real ones rather than
+ * copied from them, and carry none of their sponsors.
  */
 
 import * as THREE from 'three'
 import { paintTexture } from './canvas'
 import { CARS } from '../core/cars'
 
-export const HELMET = { red: '#c5060f', white: '#efece5', blue: '#8fc9ec' } as const
+const HELMET = { red: '#c5060f', white: '#efece5', blue: '#8fc9ec' } as const
 
 const WIDTH = 1024
 const HEIGHT = 512
 
 /**
- * Wrapped round a sphere: u runs once around the head, v from crown to chin.
+ * A design wrapped round a sphere: u runs once around the head, v from crown to chin.
  * u = 0.25 is the face (+z) and u = 0 is the wearer's left.
  */
-function design(): THREE.CanvasTexture | null {
+export interface HelmetDesign {
+  draw: () => THREE.CanvasTexture | null
+  /** Its main colour, for when there is no canvas to draw on. */
+  base: number
+}
+
+/** 2026: red above, white below, baby blue between, and 16 on each side. */
+export const LECLERC: HelmetDesign = { draw: drawLeclerc, base: 0xc5060f }
+
+/** 1988: yellow, with a green and a blue band round it, each edged in white. */
+export const SENNA: HelmetDesign = { draw: drawSenna, base: 0xf2c500 }
+
+function drawSenna(): THREE.CanvasTexture | null {
+  return paintTexture(WIDTH, HEIGHT, (g) => {
+    g.fillStyle = '#f0c808'
+    g.fillRect(0, 0, WIDTH, HEIGHT)
+    // Each band starts beside the visor and climbs a little towards the back.
+    const band = (colour: string, from: number, to: number): void => {
+      g.fillStyle = colour
+      g.beginPath()
+      const climb = (u: number): number => 0.05 * (0.5 - 0.5 * Math.cos((u - 0.25) * Math.PI * 2))
+      for (let i = 0; i <= 64; i++) g.lineTo((i / 64) * WIDTH, HEIGHT * (from - climb(i / 64)))
+      for (let i = 64; i >= 0; i--) g.lineTo((i / 64) * WIDTH, HEIGHT * (to - climb(i / 64)))
+      g.fill()
+    }
+    band('#efece5', 0.325, 0.475)
+    band('#0c5a34', 0.34, 0.46)
+    band('#efece5', 0.585, 0.735)
+    band('#12327e', 0.6, 0.72)
+  })
+}
+
+function drawLeclerc(): THREE.CanvasTexture | null {
   return paintTexture(WIDTH, HEIGHT, (g) => {
     g.fillStyle = HELMET.red
     g.fillRect(0, 0, WIDTH, HEIGHT)
@@ -76,12 +107,12 @@ export interface Helmet {
   dispose: () => void
 }
 
-export function buildHelmet(): Helmet {
-  const map = design()
+export function buildHelmet(design: HelmetDesign): Helmet {
+  const map = design.draw()
   const shell = new THREE.MeshPhysicalMaterial({
     map,
-    // Red without the texture, which only happens in tests.
-    color: map ? 0xffffff : 0xc5060f,
+    // Plain without the texture, which only happens in tests.
+    color: map ? 0xffffff : design.base,
     roughness: 0.25,
     clearcoat: 1,
     clearcoatRoughness: 0.05,

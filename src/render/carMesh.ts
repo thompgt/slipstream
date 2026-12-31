@@ -10,8 +10,7 @@
  */
 
 import * as THREE from 'three'
-import type { Bucket, CarModel, Flap, MaterialName } from './carKit'
-import { ferrari2026 } from './cars/ferrari2026'
+import type { Bucket, CarModel, Flap, MaterialName, RimStyle } from './carKit'
 import {
   bakeOcclusion,
   contactShadow,
@@ -22,9 +21,6 @@ import {
 import type { Cockpit } from './cockpit'
 import { foil, merged, tinted } from './shapes'
 import { tyreGeometry, tyreRubber } from './tyres'
-
-/** The 2026 car's dimensions: what is built when nobody says which car. */
-export const CAR = ferrari2026.dimensions
 
 function createMaterials(road: RoadFrame, model: CarModel) {
   const lettered = model.lettering()
@@ -59,9 +55,19 @@ function createMaterials(road: RoadFrame, model: CarModel) {
       transparent: true,
       // Without the sheet there is nothing to cut the letters out of.
       visible: lettered !== null,
-      roughness: 0.35,
+      // Matt: glossy letters reflect the lamps, and black ones on white wash out.
+      roughness: 0.8,
       polygonOffset: true,
       polygonOffsetFactor: -2,
+    }),
+    screen: new THREE.MeshPhysicalMaterial({
+      color: 0x08090b,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+      roughness: 0.05,
+      clearcoat: 1,
+      side: THREE.DoubleSide,
     }),
     light: new THREE.MeshStandardMaterial({
       color: 0x2a0204,
@@ -80,7 +86,7 @@ type Materials = ReturnType<typeof createMaterials>
 
 // --- wheels ------------------------------------------------------------------
 
-function rimGeometry(r: number, width: number): THREE.BufferGeometry {
+function rimGeometry(r: number, width: number, style: RimStyle): THREE.BufferGeometry {
   const half = width / 2
   const dark = 0x1b1c1f
   const parts: THREE.BufferGeometry[] = []
@@ -112,17 +118,18 @@ function rimGeometry(r: number, width: number): THREE.BufferGeometry {
     0x0b0b0d,
   )
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 10; i++) {
-      const spoke = new THREE.BoxGeometry(0.022, r * 0.86, 0.02)
+    for (let i = 0; i < style.spokes; i++) {
+      const spoke = new THREE.BoxGeometry(0.022, r * 0.86, style.spokeWidth)
       spoke.translate(side * (half - 0.05), r * 0.52, 0)
-      // Raked in pairs, so the pattern has a direction.
-      spoke.rotateX((Math.floor(i / 2) / 5) * Math.PI * 2 + (i % 2) * 0.32)
+      const lead = style.pairing && i % 2 ? style.pairing : 0
+      const at = style.pairing ? i - (i % 2) : i
+      spoke.rotateX((at / style.spokes) * Math.PI * 2 + lead)
       parts.push(tinted(spoke, dark))
     }
     const nut = new THREE.CylinderGeometry(0.03, 0.036, 0.05, 6)
     nut.rotateZ(Math.PI / 2)
     nut.translate(side * (half - 0.045), 0, 0)
-    parts.push(tinted(nut, 0xa30b14))
+    parts.push(tinted(nut, style.nut))
   }
   return merged(parts)
 }
@@ -136,6 +143,7 @@ function buildWheel(
   radius: number,
   width: number,
   rimRadius: number,
+  rim: RimStyle,
   materials: Materials,
   rubber: THREE.Material,
 ) {
@@ -144,7 +152,7 @@ function buildWheel(
   steer.add(spin)
   spin.add(
     new THREE.Mesh(tyreGeometry(radius, width, rimRadius), rubber),
-    new THREE.Mesh(rimGeometry(rimRadius, width), materials.wheel),
+    new THREE.Mesh(rimGeometry(rimRadius, width, rim), materials.wheel),
   )
   return { steer, spin }
 }
@@ -187,11 +195,11 @@ export interface CarMesh {
   dispose: () => void
 }
 
-export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
+export function buildCarMesh(model: CarModel): CarMesh {
   const size = model.dimensions
   const road = createRoadFrame()
   const materials = createMaterials(road, model)
-  const rubber = tyreRubber(model.tyreMark)
+  const rubber = tyreRubber(model.tyre)
   const group = new THREE.Group()
   const body = new THREE.Group()
   group.add(body)
@@ -204,13 +212,14 @@ export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
     mesh.name = name
     body.add(mesh)
     if (name === 'paint') {
-      // The livery is projected onto the car from the side: across is tail to nose and
-      // up is height, so a line drawn on it is a line along the car.
+      // Projected onto the car from the side: across is tail to nose and up is height,
+      // so a line drawn on the livery is a line along the car.
       const position = mesh.geometry.getAttribute('position')
       const uv = mesh.geometry.getAttribute('uv')
       for (let i = 0; i < uv.count; i++) {
         uv.setXY(i, (position.getZ(i) - size.tail) / size.length, position.getY(i))
       }
+      model.wrap?.(mesh.geometry)
       body.add(new THREE.Mesh(merged(model.labels(mesh)), materials.decal))
     }
   }
@@ -228,6 +237,12 @@ export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
 
   const light = new THREE.Mesh(model.rainLight(), materials.light)
   body.add(light)
+
+  if (model.screen) {
+    const screen = new THREE.Mesh(model.screen(), materials.screen)
+    screen.name = 'screen'
+    body.add(screen)
+  }
 
   const pillarMaterial = new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.5 })
   if (model.pillar) body.add(new THREE.Mesh(model.pillar(), pillarMaterial))
@@ -251,6 +266,7 @@ export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
       corner.r,
       corner.w,
       size.rimRadius,
+      model.rim,
       materials,
       rubber.material,
     )
@@ -271,6 +287,8 @@ export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
   const patched = [materials.paint, materials.carbon, materials.metal, materials.shadowed]
   group.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || object.material === materials.decal) return
+    // Light comes through it.
+    if (object.material === materials.screen) return
     solid.push(placed(object))
     if (patched.includes(object.material as (typeof patched)[number])) shaded.push(object)
   })

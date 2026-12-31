@@ -7,10 +7,11 @@
  */
 
 import { createDriver, type Driver } from './ai/driver'
-import { DEFAULT_CAR } from './core/cars'
+import { CARS, carFromAddress, type CarId } from './core/cars'
 import { inputFeel } from './core/feel'
 import { createLoop } from './core/loop'
 import { BATTERY_CAPACITY, createWorld, createCar } from './core/world'
+import { createMemory } from './game/memory'
 import { createRaceDirector } from './game/race'
 import { createInputSampler } from './input'
 import { resetCar, stepCar } from './physics/car'
@@ -23,17 +24,47 @@ import { buildTrackIndex } from './track/query'
 import { cameraSetup } from './render/cameraSetup'
 import { CAR_MODELS } from './render/cars'
 import { createRenderer } from './render/renderer'
+import { chooseCar } from './ui/carSelect'
 import { createDebugOverlay } from './ui/debugOverlay'
 import { createHud } from './ui/hud'
+import { lapTime } from './ui/lapTime'
 import { createTuningPanel, type TuningPanel } from './ui/tuningPanel'
 
 const debugElement = document.getElementById('debug')
 if (!debugElement) throw new Error('#debug element missing from index.html')
 
+const memory = createMemory(() => window.localStorage)
+
+/**
+ * Ask, unless the address already says. The answer goes into the address, so a reload
+ * is the same car again and the address without it is the way back to the choice.
+ */
+async function pickCar(circuit: string): Promise<CarId> {
+  const asked = carFromAddress(location.search)
+  if (asked) return asked
+  const chosen = await chooseCar(document.body, {
+    last: memory.car(),
+    best: (id) => memory.best(id, circuit),
+  })
+  const address = new URL(location.href)
+  address.searchParams.set('car', chosen)
+  history.replaceState(null, '', address)
+  return chosen
+}
+
+// Built once, at load. The circuit is handed to the two systems that need it
+// rather than parked on `World`: `core/` imports nothing, so it cannot name a
+// type that lives in `track/`, and passing it here costs one line while keeping
+// the module table honest. See ARCHITECTURE.md.
+const track = marinaBay()
+
 // One id picks the car, and everything that depends on which car it is comes from
 // that id here. See `core/cars.ts`.
-const carId = DEFAULT_CAR
+const carId = await pickCar(track.name)
+memory.rememberCar(carId)
 const setup = CAR_SETUPS[carId]
+// Only the chosen car's looks are fetched.
+const model = await CAR_MODELS[carId]()
 
 const world = createWorld()
 const player = createCar(0, true)
@@ -43,37 +74,28 @@ world.cars.push(player)
 player.assists.tractionControl = true
 player.assists.antiLock = true
 
-// Built once, at load. The circuit is handed to the two systems that need it
-// rather than parked on `World`: `core/` imports nothing, so it cannot name a
-// type that lives in `track/`, and passing it here costs one line while keeping
-// the module table honest. See ARCHITECTURE.md.
-const track = marinaBay()
 const trackIndex = buildTrackIndex(track)
 const race = createRaceDirector(trackIndex)
+race.recall(player, memory.best(carId, track.name))
 // The barriers stop being scenery. Handed to the physics rather than read off
 // the car, because a wall cannot tolerate a step of lag — see `stepCar`.
 const walls = createWallQuery(trackIndex)
 const surfaces = createSurfaceQuery(trackIndex)
 
 const input = createInputSampler(window)
-const renderer = createRenderer(document.body, { car: CAR_MODELS[carId], track })
+const renderer = createRenderer(document.body, { car: model, track })
 const overlay = createDebugOverlay(debugElement)
 // Tuning telemetry, not a dashboard. Backquote brings it back.
 overlay.toggle()
-const hud = createHud(document.body)
+const hud = createHud(document.body, CARS[carId].features)
 
 const degrees = (radians: number): string => `${((radians * 180) / Math.PI).toFixed(1)}°`
 
-/** m:ss.mmm, or a dash before there is anything to show. */
-const lapTime = (ms: number | null): string => {
-  if (ms === null) return '—'
-  const minutes = Math.floor(ms / 60_000)
-  const seconds = (ms % 60_000) / 1000
-  return `${minutes}:${seconds.toFixed(3).padStart(6, '0')}`
-}
-
 // Set from the console in development to have the car drive itself. See the end.
 let autopilot: Driver | null = null
+// A best lap is only kept if the player drove it, in the car as it comes: not the
+// autopilot, and not with the tuning panel's sliders in reach.
+let countsAsBest = true
 
 const loop = createLoop({
   step(dt) {
@@ -140,6 +162,7 @@ const loop = createLoop({
     overlay.set('camera', `${renderer.view().label}   (C)`)
 
     const timing = race.timing(player.id)
+    if (countsAsBest && timing?.best) memory.keepBest(carId, track.name, timing.best)
     const where = race.positionOf(player.id)
     overlay.set('lap', `${player.lap}   ${lapTime(timing?.current ?? null)}`)
     overlay.set(
@@ -193,6 +216,7 @@ const restart = (): void => {
  */
 let panel: Promise<TuningPanel> | null = null
 const toggleTuningPanel = (): void => {
+  countsAsBest = false
   panel ??= createTuningPanel({ setup, feel: inputFeel, camera: cameraSetup }, restart)
   void panel.then((p) => p.toggle())
 }
@@ -203,6 +227,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') restart()
   if (e.code === 'KeyT') toggleTuningPanel()
   if (e.code === 'KeyC') renderer.cycleView()
+  // Loading the page again is also what clears the lap in progress.
+  if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey) location.assign(location.pathname)
   if (e.code === 'KeyG') player.assists.automaticGears = !player.assists.automaticGears
   if (e.code === 'KeyH') {
     const on = !player.assists.tractionControl
@@ -222,6 +248,7 @@ loop.start()
 // For looking at the circuit from a script or the console. Stripped from builds.
 if (import.meta.env.DEV) {
   const drive = (on = true): void => {
+    countsAsBest = false
     autopilot = on ? createDriver(track, driverLimits(setup)) : null
   }
   Object.assign(window, { slipstream: { world, player, track, renderer, drive } })

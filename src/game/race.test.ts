@@ -126,6 +126,15 @@ describe('lap timing', () => {
     expect(director.timing(car.id)?.best).toBe(45_000)
   })
 
+  it('only beats a best lap from an earlier visit by being quicker', () => {
+    director.recall(car, 50_000)
+    moveTo(0, 0)
+    driveLap(60_000)
+    expect(director.timing(car.id)?.best).toBe(50_000)
+    driveLap(45_000)
+    expect(director.timing(car.id)?.best).toBe(45_000)
+  })
+
   it('restarts the clock on a reset but keeps the best lap', () => {
     moveTo(0, 0)
     driveLap(60_000)

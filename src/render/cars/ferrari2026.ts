@@ -24,7 +24,7 @@ import {
   type MaterialName,
 } from '../carKit'
 import { buildCockpit } from '../cockpit'
-import { buildHelmet } from '../helmet'
+import { buildHelmet, LECLERC } from '../helmet'
 import { random } from '../random'
 import {
   blade,
@@ -624,7 +624,16 @@ export const ferrari2026: CarModel = {
       { dark: 0.95, x: 0.76, z: -1.85, halfWidth: 0.14, halfLength: 0.05, soft: 0.34 },
     ],
   },
-  tyreMark: 'MEDIUM  18"',
+  tyre: {
+    mark: 'MEDIUM  18"',
+    colour: '#b59312',
+    smear: 'rgba(178,146,20,0.34)',
+    size: 52,
+    at: 2.45,
+    band: true,
+  },
+  // Raked in pairs, so the pattern has a direction.
+  rim: { spokes: 10, spokeWidth: 0.02, pairing: 0.32, nut: 0xa30b14 },
   bodywork(bucket) {
     buildBodywork(bucket)
     buildHalo(bucket)
@@ -632,6 +641,7 @@ export const ferrari2026: CarModel = {
     buildSuspension(bucket)
   },
   livery,
+  wrap: null,
   lettering,
   labels,
   flaps: [
@@ -639,8 +649,9 @@ export const ferrari2026: CarModel = {
     { hinge: REAR_HINGE, elements: REAR_FLAPS, travel: REAR_FLAP_TRAVEL },
   ],
   rainLight: () => plate(0.07, 0.09, 0.03, [0, 0.255, -2.41]),
+  screen: null,
   pillar: () => strut([0, 0.6, 0.8], [0, 0.85, 0.645], 0.017),
   cockpit: buildCockpit,
-  helmet: buildHelmet,
+  helmet: () => buildHelmet(LECLERC),
   head: [0, 0.7, 0.02],
 }

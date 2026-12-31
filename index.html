@@ -83,6 +83,92 @@
         background: rgba(8, 10, 14, 0.78);
         border-radius: 6px;
       }
+      #choose {
+        position: fixed;
+        inset: 0;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: safe center;
+        gap: 28px;
+        padding: 32px 20px;
+        color: #f4f2ec;
+        font-family: 'Arial Narrow', Arial, sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      #choose h1 {
+        font-size: 34px;
+        line-height: 1.15;
+      }
+      #choose .cards {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 20px;
+        width: 100%;
+      }
+      #choose button {
+        flex: 1 1 320px;
+        max-width: 460px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 26px 26px 22px;
+        font: inherit;
+        font-size: 17px;
+        line-height: 1.45;
+        text-align: left;
+        color: #c3c8ce;
+        background: #171a1f;
+        border: 2px solid transparent;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #choose button:hover:enabled {
+        background: #1d2127;
+      }
+      #choose button:focus {
+        outline: none;
+      }
+      #choose button.picked {
+        border-color: #f4f2ec;
+        background: #1d2127;
+      }
+      #choose button:disabled {
+        cursor: default;
+        opacity: 0.35;
+      }
+      #choose button.chosen {
+        opacity: 1;
+        border-color: #f4f2ec;
+      }
+      #choose .picture svg {
+        display: block;
+        width: 100%;
+        margin-bottom: 18px;
+        padding: 16px 12px 10px;
+        background: #5b626b;
+        border-radius: 4px;
+      }
+      #choose button strong {
+        font-size: 27px;
+        line-height: 1.15;
+        color: #f4f2ec;
+      }
+      #choose .driver {
+        margin-bottom: 10px;
+        color: #f4f2ec;
+        white-space: pre;
+      }
+      #choose .best {
+        margin-top: 10px;
+        color: #f4f2ec;
+      }
+      #choose .hint {
+        font-size: 17px;
+        color: #9aa1a9;
+      }
       #hud [hidden],
       #debug[hidden] {
         display: none;
@@ -90,7 +176,7 @@
     </style>
   </head>
   <body>
-    <div id="debug"></div>
+    <div id="debug" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

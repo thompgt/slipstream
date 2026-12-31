@@ -46,6 +46,7 @@ import { createAeroState, damagedAero } from './damage'
 import { engineTorque, roadRpm, totalRatio, updateGearbox, type ShiftRequest } from './gearbox'
 import { stepHybrid } from './hybrid'
 import { createWheelLoads, FL, FR, RL, RR, wheelLoads, type AxleLoads } from './suspension'
+import { stepTurbo } from './turbo'
 import { gripCoefficient, tyreForce } from './tyre'
 
 /** Scratch, reused every step for every car — see the note in `suspension`. */
@@ -150,7 +151,8 @@ export function stepCar(
   const cut = car.shiftTimer > 0 || roadRpm(u, car.gear, setup) >= engine.limiterRpm
   const crankSpeed = (car.rpm * 2 * Math.PI) / 60
   const motorTorque = Math.min(Math.max(car.electricPower, 0) / crankSpeed, setup.hybrid.maxTorque)
-  const crankTorque = cut ? 0 : engineTorque(car.rpm, setup) * throttle + motorTorque
+  const engineLoad = stepTurbo(car, throttle, s, setup)
+  const crankTorque = cut ? 0 : engineTorque(car.rpm, setup) * engineLoad + motorTorque
   // Engine braking is proportional to revs, so it bites hardest in a low gear at
   // high rpm — exactly when you want it, on corner entry after a downshift.
   //
@@ -390,6 +392,7 @@ export function resetCar(car: Car): void {
   car.rpm = 0
   car.shiftTimer = 0
   car.shiftRefused = 0
+  car.turboBoost = 0
   car.battery = BATTERY_CAPACITY
   car.electricPower = 0
   car.wings = 0
