@@ -7,13 +7,14 @@
  */
 
 import { createDriver, type Driver } from './ai/driver'
+import { DEFAULT_CAR } from './core/cars'
 import { inputFeel } from './core/feel'
 import { createLoop } from './core/loop'
 import { BATTERY_CAPACITY, createWorld, createCar } from './core/world'
 import { createRaceDirector } from './game/race'
 import { createInputSampler } from './input'
 import { resetCar, stepCar } from './physics/car'
-import { carSetup } from './physics/carSetup'
+import { CAR_SETUPS } from './physics/cars'
 import { driverLimits } from './physics/limits'
 import { peakSlipAngle } from './physics/tyre'
 import { createSurfaceQuery, createWallQuery } from './track/barriers'
@@ -27,6 +28,11 @@ import { createTuningPanel, type TuningPanel } from './ui/tuningPanel'
 
 const debugElement = document.getElementById('debug')
 if (!debugElement) throw new Error('#debug element missing from index.html')
+
+// One id picks the car, and everything that depends on which car it is comes from
+// that id here. See `core/cars.ts`.
+const carId = DEFAULT_CAR
+const setup = CAR_SETUPS[carId]
 
 const world = createWorld()
 const player = createCar(0, true)
@@ -73,7 +79,7 @@ const loop = createLoop({
     const speed = Math.hypot(player.velocity.x, player.velocity.z)
     player.input = input.sample(dt / 1000, speed)
     if (autopilot) Object.assign(player.input, autopilot(player))
-    stepCar(player, dt, carSetup, walls, surfaces)
+    stepCar(player, dt, setup, walls, surfaces)
     world.time += dt
     // After the car has moved, and before the next step reads the surface it
     // ended up on: laps, standings, and what is under the wheels.
@@ -89,7 +95,7 @@ const loop = createLoop({
     // Slip shown as a fraction of the tyre's peak: 1.0 is exactly at the limit,
     // above 1.0 the axle is past the peak and sliding. Far easier to read at a
     // glance mid-corner than raw degrees.
-    const peak = peakSlipAngle(carSetup.tyres)
+    const peak = peakSlipAngle(setup.tyres)
 
     overlay.set('speed', `${(t.speed * 3.6).toFixed(0)} kph`)
     overlay.set('gear', `${t.gear}   ${t.rpm.toFixed(0)} rpm`)
@@ -186,7 +192,7 @@ const restart = (): void => {
  */
 let panel: Promise<TuningPanel> | null = null
 const toggleTuningPanel = (): void => {
-  panel ??= createTuningPanel({ setup: carSetup, feel: inputFeel, camera: cameraSetup }, restart)
+  panel ??= createTuningPanel({ setup, feel: inputFeel, camera: cameraSetup }, restart)
   void panel.then((p) => p.toggle())
 }
 
@@ -215,7 +221,7 @@ loop.start()
 // For looking at the circuit from a script or the console. Stripped from builds.
 if (import.meta.env.DEV) {
   const drive = (on = true): void => {
-    autopilot = on ? createDriver(track, driverLimits(carSetup)) : null
+    autopilot = on ? createDriver(track, driverLimits(setup)) : null
   }
   Object.assign(window, { slipstream: { world, player, track, renderer, drive } })
 }

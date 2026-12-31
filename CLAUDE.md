@@ -121,7 +121,7 @@ snapshot them at the top of each step. Never render the raw latest state; it stu
 - `World` is plain and mutable by design — no immutable state libs in the sim path;
   60Hz allocation causes GC hitching.
 - Tuning numbers live with the module they belong to, one file each:
-  `physics/carSetup.ts` (the car), `core/feel.ts` (how it's driven),
+  `physics/cars/` (each car), `core/feel.ts` (how it's driven),
   `render/cameraSetup.ts` (how it's watched). Splitting them this way is what keeps
   `input/` and `render/` from importing `physics/`.
 - Test logic only (loop, physics, laps, track queries). Never snapshot-test rendering.

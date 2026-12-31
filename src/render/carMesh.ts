@@ -16,7 +16,7 @@
 import * as THREE from 'three'
 import { paintTexture } from './canvas'
 import { buildCockpit, type Cockpit } from './cockpit'
-import { ENTRY } from './entry'
+import { CARS } from '../core/cars'
 import { buildHelmet } from './helmet'
 import { random } from './random'
 import {
@@ -187,10 +187,10 @@ function lettering(): THREE.CanvasTexture | null {
       g.fillStyle = colour
       g.fillText(text, x, y)
     }
-    write(ENTRY.number, 'italic 900 240px Arial, sans-serif', 256, 136, RED)
-    write(ENTRY.number, 'italic 900 240px Arial, sans-serif', 768, 136, '#f4f2ec')
+    write(CARS['ferrari-2026'].number, 'italic 900 240px Arial, sans-serif', 256, 136, RED)
+    write(CARS['ferrari-2026'].number, 'italic 900 240px Arial, sans-serif', 768, 136, '#f4f2ec')
     write('SLIPSTREAM', 'italic 900 118px Arial, sans-serif', 512, 326, '#f4f2ec')
-    write(ENTRY.driver, '800 84px Arial, sans-serif', 256, 446, '#15110f')
+    write(CARS['ferrari-2026'].driver, '800 84px Arial, sans-serif', 256, 446, '#15110f')
   })
 }
 

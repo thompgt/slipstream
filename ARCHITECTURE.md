@@ -262,6 +262,7 @@ slipstream/
     │   ├── world.ts            # World type + factory
     │   ├── events.ts           # typed event bus
     │   ├── feel.ts             # ← input ramp rates. Not the car.
+    │   ├── cars.ts             # ← which cars exist, by id: names, year, features
     │   └── math.ts             # lerp, clamp, vec2 helpers
     ├── physics/
     │   ├── car.ts              # the step: steering, drivetrain, ellipse, integrate
@@ -273,7 +274,8 @@ slipstream/
     │   ├── regression.test.ts  # ← the frozen handling envelope
     │   ├── stability.test.ts   # ← it must never explode, and must be deterministic
     │   ├── surface.test.ts     # ← what grass and gravel each cost you
-    │   └── carSetup.ts         # ← the car's tuning file. One place.
+    │   ├── carSetup.ts         # what a car is made of, and the default one
+    │   └── cars/               # ← each car's tuning file. One place per car.
     ├── track/
     │   ├── author.ts           # circuits as straights and arcs
     │   ├── spline.ts           # → evenly-sampled centreline

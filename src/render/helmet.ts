@@ -8,7 +8,7 @@
 
 import * as THREE from 'three'
 import { paintTexture } from './canvas'
-import { ENTRY } from './entry'
+import { CARS } from '../core/cars'
 
 export const HELMET = { red: '#c5060f', white: '#efece5', blue: '#8fc9ec' } as const
 
@@ -62,7 +62,7 @@ function design(): THREE.CanvasTexture | null {
       g.scale(SPHERE_READS_FORWARD ? 1 : -1, 1)
       g.font = 'italic 900 92px Arial, sans-serif'
       g.fillStyle = HELMET.red
-      g.fillText(ENTRY.number, 0, 0)
+      g.fillText(CARS['ferrari-2026'].number, 0, 0)
       g.restore()
     }
   })
