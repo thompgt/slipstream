@@ -120,6 +120,9 @@ snapshot them at the top of each step. Never render the raw latest state; it stu
 - Factory functions returning interfaces (`createLoop`, `createRenderer`); no classes.
 - `World` is plain and mutable by design — no immutable state libs in the sim path;
   60Hz allocation causes GC hitching.
+- A car is one `CarId` with an entry in `CARS` (`core/cars.ts`), `CAR_SETUPS`
+  (`physics/cars/`), `CAR_MODELS` (`render/cars/`) and `CAR_PICTURES` (`ui/`). Nothing in
+  `render/` may import a car directly except its own file, or every player downloads it.
 - Tuning numbers live with the module they belong to, one file each:
   `physics/cars/` (each car), `core/feel.ts` (how it's driven),
   `render/cameraSetup.ts` (how it's watched). Splitting them this way is what keeps
