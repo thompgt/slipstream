@@ -1,5 +1,5 @@
 /**
- * The driver's own view: a camera behind Leclerc's visor.
+ * The driver's own view: a camera behind the visor.
  *
  * A camera bolted at eye height is not a point of view. What makes one is that a
  * head is on a neck. It gets thrown outwards in a corner and forwards on the
@@ -10,10 +10,10 @@
 import * as THREE from 'three'
 import type { Car } from '../core/world'
 import type { CameraRig } from './cameras'
+import type { CarModel } from './carKit'
 import { approach } from './carMotion'
 import { LAMP_SPACING } from './lampLight'
 
-const EYE = { x: 0, y: 0.742, z: 0.12 }
 /** Aim, as a drop over the distance ahead. Low enough to keep the dash in view. */
 const AIM = { drop: 1.35, distance: 14 }
 
@@ -42,9 +42,10 @@ export interface Head {
 
 const limit = (value: number, most: number): number => Math.min(Math.max(value, -most), most)
 
-export function createHead(): Head {
-  const eye: [number, number, number] = [EYE.x, EYE.y, EYE.z]
-  const look: [number, number, number] = [0, EYE.y - AIM.drop, AIM.distance]
+/** @param at The driver's eyes, sitting still. */
+export function createHead(at: CarModel['eye']): Head {
+  const eye: [number, number, number] = [at.x, at.y, at.z]
+  const look: [number, number, number] = [0, at.y - AIM.drop, AIM.distance]
   const rig: CameraRig = {
     view: 'cockpit',
     label: 'helmet',
@@ -76,9 +77,9 @@ export function createHead(): Head {
       const cornering = car.telemetry.speed > 8 ? car.yawRate : 0
       lead = approach(lead, limit(cornering * NECK.lead, NECK.leadLimit), NECK.lookRate, dt)
 
-      eye[0] = EYE.x + sway
-      eye[1] = EYE.y - Math.abs(nod) * 0.35
-      eye[2] = EYE.z + nod
+      eye[0] = at.x + sway
+      eye[1] = at.y - Math.abs(nod) * 0.35
+      eye[2] = at.z + nod
       look[0] = eye[0] + Math.sin(lead) * AIM.distance
       look[1] = eye[1] - AIM.drop - nod * 9
       look[2] = eye[2] + Math.cos(lead) * AIM.distance
@@ -98,7 +99,7 @@ export function createHead(): Head {
  * because the edge has to be out of focus, as anything a few centimetres from an
  * eye is.
  */
-export function buildVisor(): {
+export function buildVisor(colours: CarModel['visor']): {
   mesh: THREE.Mesh
   update: (car: Car, dt: number) => void
   dispose: () => void
@@ -111,6 +112,8 @@ export function buildVisor(): {
       shift: { value: new THREE.Vector2() },
       travel: { value: 0 },
       pace: { value: 0 },
+      bandColour: { value: new THREE.Vector3(...colours.band) },
+      lineColour: { value: new THREE.Vector3(...colours.line) },
     },
     vertexShader: /* glsl */ `
       varying vec2 p;
@@ -124,6 +127,8 @@ export function buildVisor(): {
       uniform vec2 shift;
       uniform float travel;
       uniform float pace;
+      uniform vec3 bandColour;
+      uniform vec3 lineColour;
 
       void main() {
         vec2 q = p - shift;
@@ -137,10 +142,10 @@ export function buildVisor(): {
         float lip = smoothstep(0.985, 1.0, d) * (1.0 - smoothstep(1.0, 1.03, d));
         vec3 lining = vec3(0.006, 0.006, 0.008) + vec3(0.05, 0.05, 0.055) * lip;
 
-        // The strip along the top of the visor, in the helmet's own red and blue.
+        // The strip along the top of the visor, in the helmet's own colours.
         float strip = smoothstep(0.895, 0.915, d) * smoothstep(0.15, 0.6, q.y);
         float line = strip * (1.0 - smoothstep(0.918, 0.932, d));
-        vec3 band = mix(vec3(0.30, 0.006, 0.014), vec3(0.22, 0.50, 0.72), line);
+        vec3 band = mix(bandColour, lineColour, line);
 
         // Floodlights sliding over the outside of the visor as they pass.
         float lamp = fract(travel);

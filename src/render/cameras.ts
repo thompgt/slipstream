@@ -21,6 +21,8 @@
 
 import * as THREE from 'three'
 import { cameraSetup, type CameraSetup } from './cameraSetup'
+import type { CarModel } from './carKit'
+import { ferrari2026 } from './cars/ferrari2026'
 
 export type CameraView = 'chase' | 'tcam' | 'cockpit'
 
@@ -63,9 +65,9 @@ export interface CameraRig {
  *
  * Its numbers still live in `cameraSetup.ts` because the tuning panel edits them
  * live and STACK.md wants one file per tuning surface. The onboard rigs are not
- * tunable: their positions are where the cameras physically are on a 2026 car,
- * and a slider that moves the roll-hoop camera off the roll hoop is a slider
- * that only makes the shot wrong.
+ * tunable: their positions are where the cameras physically are on each car, so
+ * they come with the car (`cars/`), and a slider that moves the roll-hoop camera
+ * off the roll hoop is a slider that only makes the shot wrong.
  */
 function chaseRig(setup: CameraSetup): CameraRig {
   return {
@@ -82,63 +84,24 @@ function chaseRig(setup: CameraSetup): CameraRig {
   }
 }
 
-/**
- * Above the airbox, behind the driver's head — the shot every race is directed
- * from. The roll hoop tops out at y 0.92 and the airbox intake sits just behind
- * it, so 1.15 clears both without floating.
- */
-const T_CAM: CameraRig = {
-  view: 'tcam',
-  label: 'T-cam',
-  eye: [0, 1.15, -0.62],
-  look: [0, 0.45, 14],
-  stiffness: null,
-  sprung: true,
-  // Narrower than the chase: a long lens is what makes the trackside furniture
-  // appear to arrive rather than pass, and this camera has furniture to arrive.
-  baseFov: 55,
-  fovGain: 12,
-  fovSpeed: 80,
-  shake: 1,
-}
-
-/**
- * The halo cam, at the driver's eyeline.
- *
- * Deliberately just above and ahead of the helmet (which is a sphere centred at
- * y 0.72, so its crown is about y 0.86) rather than inside it. A camera at the
- * visor sees the inside of the driver's own head, and the fix is not to delete
- * the helmet — it is to put the camera where the broadcast one actually is,
- * looking out through the front hoop.
- */
-const COCKPIT: CameraRig = {
-  view: 'cockpit',
-  label: 'cockpit',
-  eye: [0, 0.95, 0.24],
-  look: [0, 0.62, 14],
-  stiffness: null,
-  sprung: true,
-  // Wide, because an onboard lens is wide: it is what makes a barrier a metre
-  // from the sidepod feel a metre away.
-  baseFov: 72,
-  fovGain: 8,
-  fovSpeed: 80,
-  shake: 1,
-}
-
 /** Cycle order. Chase first, because that is the one you can drive from cold. */
 export const CAMERA_VIEWS: readonly CameraView[] = ['chase', 'tcam', 'cockpit']
 
-export function rigFor(view: CameraView, setup: CameraSetup = cameraSetup): CameraRig {
+/** @param onboard The cameras bolted to the car being watched. */
+export function rigFor(
+  view: CameraView,
+  setup: CameraSetup = cameraSetup,
+  onboard: CarModel['onboard'] = ferrari2026.onboard,
+): CameraRig {
   switch (view) {
     case 'chase':
       // Rebuilt each call so the tuning panel's edits to `cameraSetup` take
       // effect on the next frame rather than at the next reload.
       return chaseRig(setup)
     case 'tcam':
-      return T_CAM
+      return onboard.tcam
     case 'cockpit':
-      return COCKPIT
+      return onboard.cockpit
   }
 }
 

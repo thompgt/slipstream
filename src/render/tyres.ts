@@ -44,7 +44,7 @@ export function tyreGeometry(
   return geometry
 }
 
-function paint(g: CanvasRenderingContext2D, turning: boolean): void {
+function paint(g: CanvasRenderingContext2D, turning: boolean, mark: string): void {
   const { width, height } = SHEET
   const dice = random(0x7b1e)
   g.fillStyle = '#191919'
@@ -101,7 +101,7 @@ function paint(g: CanvasRenderingContext2D, turning: boolean): void {
         g.stroke()
         g.fillStyle = 'rgba(150,150,146,0.75)'
         g.font = '700 21px Arial, sans-serif'
-        g.fillText('MEDIUM  18"', x + width / 4, row(2.1))
+        g.fillText(mark, x + width / 4, row(2.1))
       }
     }
     g.restore()
@@ -115,9 +115,10 @@ export interface TyreRubber {
   dispose: () => void
 }
 
-export function tyreRubber(): TyreRubber {
+/** @param mark What is moulded into the wall between the names. */
+export function tyreRubber(mark: string): TyreRubber {
   const sheets = [false, true].map((turning) => {
-    const sheet = paintTexture(SHEET.width, SHEET.height, (g) => paint(g, turning))
+    const sheet = paintTexture(SHEET.width, SHEET.height, (g) => paint(g, turning, mark))
     if (sheet) sheet.wrapS = THREE.RepeatWrapping
     return sheet
   })
