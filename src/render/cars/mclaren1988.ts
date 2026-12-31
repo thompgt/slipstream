@@ -12,6 +12,7 @@ import { CARS } from '../../core/cars'
 import type { CameraRig } from '../cameras'
 import { paintTexture } from '../canvas'
 import {
+  hung,
   label,
   LETTERING,
   mouth,
@@ -484,23 +485,25 @@ function buildSuspension(bucket: Bucket): void {
     { z: CAR.frontAxle, x: CAR.frontWheel - 0.14, inner: 0.17, upper: 0.4, lower: 0.14, hub: 0.42 },
     { z: CAR.rearAxle, x: CAR.rearWheel - 0.19, inner: 0.09, upper: 0.32, lower: 0.18, hub: 0.44 },
   ]
-  for (const { z, x, inner, upper, lower, hub } of corners) {
+  for (const [axle, { z, x, inner, upper, lower, hub }] of corners.entries()) {
     for (const side of [-1, 1]) {
       const out = side * x
+      const hang = (part: THREE.BufferGeometry): THREE.BufferGeometry =>
+        hung(part, axle * 2 + (side > 0 ? 1 : 0), inner, x)
       for (const spread of [0.24, -0.2]) {
         bucket.carbon.push(
-          blade([side * inner, upper, z + spread], [out, hub, z], 0.034, 0.016),
-          blade([side * inner, lower, z + spread], [out, 0.19, z], 0.036, 0.018),
+          hang(blade([side * inner, upper, z + spread], [out, hub, z], 0.034, 0.016)),
+          hang(blade([side * inner, lower, z + spread], [out, 0.19, z], 0.036, 0.018)),
         )
       }
       bucket.carbon.push(
         // Track rod, pushrod, upright.
-        blade([side * inner, 0.28, z - 0.14], [out, 0.28, z - 0.12], 0.026, 0.016),
-        blade([side * inner, upper + 0.01, z], [out, 0.21, z], 0.026, 0.02),
-        strut([out, 0.18, z], [out, hub, z], 0.03),
-        plate(0.06, 0.2, 0.16, [out + side * 0.03, 0.31, z + 0.03]),
+        hang(blade([side * inner, 0.28, z - 0.14], [out, 0.28, z - 0.12], 0.026, 0.016)),
+        hang(blade([side * inner, upper + 0.01, z], [out, 0.21, z], 0.026, 0.02)),
+        hang(strut([out, 0.18, z], [out, hub, z], 0.03)),
+        hang(plate(0.06, 0.2, 0.16, [out + side * 0.03, 0.31, z + 0.03])),
       )
-      bucket.shadowed.push(plate(0.045, 0.14, 0.01, [out + side * 0.03, 0.31, z + 0.112]))
+      bucket.shadowed.push(hang(plate(0.045, 0.14, 0.01, [out + side * 0.03, 0.31, z + 0.112])))
     }
   }
 }

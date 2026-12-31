@@ -130,6 +130,15 @@ const FRAGMENT = /* glsl */ `
     float seam = 1.0 - smoothstep(0.0, 0.03 + px.y, min(f.y, 1.0 - f.y));
     diffuseColor.rgb *= 1.0 - 0.4 * seam * step(coarse, 0.5);
 
+    // A solid pier at each corner, rounded: light falls off round it. Two walls of
+    // glass meeting at a knife edge is what makes a box look like a box.
+    float corner = 1.0;
+    if (vWall.z > 0.0 && kind != 4.0) {
+      float out_ = min(vWall.x, vWall.z - vWall.x);
+      corner = smoothstep(1.05 - px.x * bay.x, 1.05 + px.x * bay.x, out_);
+      float round_ = clamp(out_ / 1.05, 0.0, 1.0);
+      diffuseColor.rgb *= mix(0.45 + 0.85 * sqrt(round_ * (2.0 - round_)), 1.0, corner);
+    }
     if (kind != 4.0) {
       vec2 edge = frame / bay * 0.5;
       vec2 pane = smoothstep(edge - px * 0.5, edge + px * 0.5, f) * (1.0 - smoothstep(1.0 - edge - px * 0.5, 1.0 - edge + px * 0.5, f));
@@ -138,7 +147,7 @@ const FRAGMENT = /* glsl */ `
       // Each way on its own: floors are twice as tall as bays are wide, so the lines between
       // them last longer, and they are what a tower looks like from across the bay.
       pane = mix(pane, share, smoothstep(vec2(0.35), vec2(0.9), px));
-      float glass = pane.x * pane.y;
+      float glass = pane.x * pane.y * corner;
 
       // Far off, whole groups of windows share one light, or they would crawl.
       vec2 group = exp2(floor(max(log2(px * 2.5), 0.0)));
@@ -170,7 +179,12 @@ const FRAGMENT = /* glsl */ `
         shade *= hit.y < tall ? 0.45 : 1.0;
       }
       shade *= 1.0 - 0.45 * min(hit.z / size.z, 1.0);
-      shade = mix(shade, 0.6, smoothstep(0.12, 0.45, coarse));
+      // From below, a lit room is its ceiling: bright at the head of the window, dim at the sill.
+      shade = mix(shade, 0.3 + 0.55 * f.y, smoothstep(0.12, 0.45, coarse));
+      shade = mix(shade, 0.58, smoothstep(0.5, 1.1, coarse));
+      // No two panes of one room are the same: a blind, a pillar, a lamp further in.
+      float own = hash21(cell + seed * 57.0);
+      shade *= mix(0.45 + 0.85 * own, 0.9, smoothstep(0.4, 1.0, px.x));
 
       // One building buys one kind of tube, so the colour changes from tower to tower and
       // hardly at all within one. Orange next to blue next to white is a quilt.
@@ -186,10 +200,20 @@ const FRAGMENT = /* glsl */ `
         // Blinds, drawn to a different height in every window.
         float drawn = fract(mood * 13.0);
         shade = mix(shade, 0.42, step(1.0 - drawn, f.y) * step(0.35, fract(mood * 29.0)));
+        // Bedside lamps and televisions, not office tubes: most of them dim.
+        power *= 0.35 + 0.75 * own * own;
       }
       if (kind == 3.0) { lamp = vec3(1.0, 0.96, 0.9); power = 0.3 + 0.3 * mood; }
       if (kind == 2.0 && street < 5.2) power = 0.5 + 0.4 * mood;
-      roomLight = lamp * lit * power * shade * glass * 0.42;
+      // An empty floor is never quite black: the lift lobby is on, or the exit signs are.
+      float left_ = 0.1 * smoothstep(0.35, 1.0, hash21(room * 2.3 + seed * 19.0));
+      roomLight = lamp * mix(left_, power, lit) * shade * glass * 0.42;
+      // The pane sits back from the wall, so its head and one side are in shadow.
+      vec2 set = smoothstep(edge, edge + vec2(0.16, 0.3) / bay, vec2(f.x, 1.0 - f.y));
+      float reveal = mix(1.0, 0.35 + 0.65 * set.x * set.y, pane.x * pane.y * (1.0 - smoothstep(0.1, 0.35, coarse)));
+      roomLight *= reveal;
+      // Unlit glass is a poor mirror, and what it faces is the glow of a city.
+      roomLight += vec3(0.03, 0.034, 0.046) * glass * (0.35 + 0.65 * weather) * (1.0 - 0.7 * lit);
       glassAmount = glass;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.016, 0.02), glass * 0.94);
 
@@ -224,6 +248,9 @@ const FRAGMENT = /* glsl */ `
     float spill = vStyle.w * exp(-max(street - 5.0, 0.0) / 15.0);
     roomLight += diffuseColor.rgb * vec3(0.97, 0.985, 1.0) * 0.55 * spill;
     roomLight += diffuseColor.rgb * vec3(0.9, 0.62, 0.4) * 0.07 * exp(-max(street, 0.0) / 30.0);
+    // And the haze lights everything a little, so the frame of a tower shows between
+    // its windows. Without it the lit ones hang in the air as loose squares.
+    roomLight += diffuseColor.rgb * vec3(0.82, 0.8, 0.86) * 0.085;
     diffuseColor.rgb *= 0.13 + 0.6 * spill;
   } else {
     diffuseColor.rgb *= 0.1;

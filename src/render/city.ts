@@ -168,8 +168,8 @@ function buildLandmarks(): THREE.Mesh {
   // --- Singapore Flyer -------------------------------------------------------
   const flyer = marinaBayPlace(LANDMARKS.flyer)
   const wheel: THREE.BufferGeometry[] = [
-    lit(new THREE.TorusGeometry(75, 1.1, 6, 72), 0x4fc3ff, 1.6),
-    lit(new THREE.TorusGeometry(71, 0.5, 4, 72), 0xc56bff, 1.4),
+    lit(new THREE.TorusGeometry(75, 1.1, 6, 72), 0x4fc3ff, 2.8),
+    lit(new THREE.TorusGeometry(71, 0.5, 4, 72), 0xc56bff, 2.4),
     lit(new THREE.CylinderGeometry(3, 3, 9, 12).rotateX(Math.PI / 2), 0xffffff, 0.8),
   ]
   for (let i = 0; i < 28; i++) {

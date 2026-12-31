@@ -134,25 +134,29 @@ export interface RoadFrame {
   across: { value: THREE.Vector2 }
   /** The road's direction, as cosine and sine. */
   way: { value: THREE.Vector2 }
+  /** How far each wheel has moved from where it was built, in the body's axes, m. */
+  travel: { value: THREE.Vector3[] }
 }
 
 export const createRoadFrame = (): RoadFrame => ({
   at: { value: new THREE.Vector3() },
   across: { value: new THREE.Vector2(0, 6) },
   way: { value: new THREE.Vector2(1, 0) },
+  travel: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
 })
 
 /** Teach a material about the three things above. Needs `bakeOcclusion` first. */
 export function shadeBodywork(
   material: THREE.MeshStandardMaterial,
   road: RoadFrame,
-  { polish, weave = false }: { polish: number; weave?: boolean },
+  { polish, weave = false, hangs = false }: { polish: number; weave?: boolean; hangs?: boolean },
 ): void {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       roadAt: road.at,
       roadAcross: road.across,
       roadWay: road.way,
+      travel: road.travel,
     })
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -160,6 +164,7 @@ export function shadeBodywork(
         /* glsl */ `
         #include <common>
         attribute float occlusion;
+        ${hangs ? 'attribute vec2 hang; uniform vec3 travel[4];' : ''}
         varying float vOpen;
         varying vec3 vPlace;
         varying vec3 vBody;
@@ -170,10 +175,11 @@ export function shadeBodywork(
         '#include <begin_vertex>',
         /* glsl */ `
         #include <begin_vertex>
+        ${hangs ? 'transformed += travel[int(hang.x + 0.5)] * hang.y;' : ''}
         vOpen = occlusion;
         vBody = position;
         vFacing = normal;
-        vPlace = (modelMatrix * vec4(position, 1.0)).xyz;
+        vPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;
         `,
       )
     shader.fragmentShader = shader.fragmentShader
@@ -249,7 +255,7 @@ export function shadeBodywork(
       )
   }
   // Two materials of one kind with different text would otherwise share a program.
-  material.customProgramCacheKey = () => `bodywork ${polish} ${weave}`
+  material.customProgramCacheKey = () => `bodywork ${polish} ${weave} ${hangs}`
 }
 
 /** Where a car keeps the light off the road, in its own axes. Right side only: it mirrors. */

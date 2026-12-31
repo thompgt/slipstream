@@ -70,7 +70,7 @@ const leafTexture = (): THREE.CanvasTexture | null =>
       g.rotate(dice() * Math.PI * 2)
       const tone = 0.5 + dice() * 0.75
       const dry = dice() * 26
-      g.fillStyle = `rgb(${(78 + dry) * tone},${112 * tone},${48 * tone})`
+      g.fillStyle = `rgb(${(72 + dry) * tone},${96 * tone},${44 * tone})`
       g.beginPath()
       g.ellipse(0, 0, 4.4, 1.9, 0, 0, Math.PI * 2)
       g.fill()
@@ -147,7 +147,7 @@ function foliage(): THREE.BufferGeometry {
         normal.setXYZ(v, n.x, n.y, n.z)
         // Darker towards the middle of the tree, where leaves shade leaves.
         const deep = Math.min(1, Math.hypot(px, (py - 7) * 1.3, pz) / 5.2)
-        const light = 0.42 + 0.58 * deep
+        const light = 0.2 + 0.8 * deep * deep
         colours.set([light, light, light], v * 3)
       }
       card.setAttribute('color', new THREE.BufferAttribute(colours, 3))
@@ -194,14 +194,17 @@ export function buildTrees(
   trunks.geometry.setAttribute('color', new THREE.BufferAttribute(plain, 3))
   const canopies = new THREE.InstancedMesh(
     foliage(),
-    floodlit({
-      map: leafTexture(),
-      // Thinned by the smoothing samples, not cut at a threshold, so a crown has a
-      // ragged edge at any distance.
-      alphaToCoverage: true,
-      alphaTest: 0.12,
-      side: THREE.DoubleSide,
-    }),
+    floodlit(
+      {
+        map: leafTexture(),
+        // Thinned by the smoothing samples, not cut at a threshold, so a crown has a
+        // ragged edge at any distance.
+        alphaToCoverage: true,
+        alphaTest: 0.12,
+        side: THREE.DoubleSide,
+      },
+      { up: -0.25, fade: 2.6 },
+    ),
     places.length,
   )
   const up = new THREE.Vector3(0, 1, 0)

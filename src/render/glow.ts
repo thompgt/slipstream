@@ -24,9 +24,9 @@ export interface Glow {
 
 /** Linear light above which something glows. */
 const THRESHOLD = 1.2
-const STRENGTH = 0.3
+const STRENGTH = 0.34
 /** Blurred sizes, each half the last, starting at a quarter of the screen. */
-const LEVELS = 4
+const LEVELS = 5
 
 const VERTEX = /* glsl */ `
   varying vec2 vUv;

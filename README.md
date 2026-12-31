@@ -36,7 +36,8 @@ TypeScript · Vite · Three.js · custom vehicle physics · no install, static d
 >
 > **The view.** From inside the helmet: your head is thrown about by the g-forces and looks
 > into corners, and the steering wheel carries a live dash. **C** cycles to the chase, T-cam
-> and halo cameras.
+> and halo cameras. Wheels ride up over the kerbs with the suspension arms following them, and
+> the brake discs glow in a big stop. Both are drawn, and neither changes how the car drives.
 >
 > **The damage.** Hitting a wall takes the car apart aerodynamically. Lose the front wing and
 > it understeers; lose the rear and it is quicker in a straight line and terrifying in a

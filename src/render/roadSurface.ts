@@ -170,13 +170,13 @@ export function roadMaterial(over = false): THREE.MeshStandardMaterial {
           vec3 roadNormal = vec3(-n.x * cs.x - n.z * cs.y, n.y, -n.x * cs.y + n.z * cs.x);
           vec3 roadEye = vec3(eye.x * cs.x - eye.z * cs.y, eye.y, eye.x * cs.y + eye.z * cs.x);
           // Far off a stone is smaller than a pixel, and would only sparkle.
-          float far = smoothstep(1.5, 11.0, distance(vec3(-cameraPosition.x, cameraPosition.yz), vRoad));
+          float far = 0.7 + 0.3 * smoothstep(1.0, 9.0, distance(vec3(-cameraPosition.x, cameraPosition.yz), vRoad));
           roadNormal = normalize(mix(roadNormal, vec3(0.0, 1.0, 0.0), far));
           vec3 p = vec3(vAcross.x, 0.0, vAlong.x);
           reflectedLight.directDiffuse +=
             LAMP_COLOUR * diffuseColor.rgb * lampPool(p, roadNormal, vAcross.w) * 0.82;
           reflectedLight.directSpecular +=
-            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.12, vAcross.w) * 0.1;
+            LAMP_COLOUR * lampSheen(p, roadNormal, roadEye, roughnessFactor - 0.16, vAcross.w) * 0.15;
         }
         `,
       )

@@ -101,10 +101,36 @@ export const LETTERING = { width: 1024, height: 512 }
 
 /** A hole: a short dark plug set just proud of the surface it is cut in. */
 export const mouth = (z: number, x: number, half: number, low: number, high: number) =>
-  loft([
-    { z: z + 0.006, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
-    { z: z - 0.05, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
-  ])
+  loft(
+    [
+      { z: z + 0.006, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
+      { z: z - 0.05, centreX: x, halfWidth: half, bottom: low, top: high, squareness: 3.4 },
+    ],
+    20,
+  )
+
+/**
+ * Hang a part between the car and a wheel. Its inner end stays on the body and its outer
+ * end goes where the wheel goes, so an arm pivots and is not simply carried along.
+ *
+ * @param corner Front left, front right, rear left, rear right.
+ * @param inner Distance from the middle of the car to the pivot, and `hub` to the wheel, m.
+ */
+export function hung(
+  part: THREE.BufferGeometry,
+  corner: number,
+  inner: number,
+  hub: number,
+): THREE.BufferGeometry {
+  const position = part.getAttribute('position')
+  const hang = new Float32Array(position.count * 2)
+  for (let i = 0; i < position.count; i++) {
+    const out = (Math.abs(position.getX(i)) - inner) / (hub - inner)
+    hang.set([corner, Math.min(Math.max(out, 0), 1)], i * 2)
+  }
+  part.setAttribute('hang', new THREE.BufferAttribute(hang, 2))
+  return part
+}
 
 /** One cross-section of a wing, for `foil`. */
 export const station = (
