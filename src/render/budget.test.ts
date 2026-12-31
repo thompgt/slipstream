@@ -83,7 +83,7 @@ function measure(objects: THREE.Object3D[], view?: View): Cost {
   return { calls, triangles }
 }
 
-describe('scene budget at Marina Bay', () => {
+describe('scene budget at Marina Bay', async () => {
   const track = marinaBay()
   const city = buildCity(track)
   const scenery = [
@@ -94,7 +94,8 @@ describe('scene budget at Marina Bay', () => {
     ...buildTrackside(track, (x, z) => !city.isTaken(x, z)).objects,
     ...city.objects,
   ]
-  const cars = Object.values(CAR_MODELS).map((model) => measure([buildCarMesh(model).group]))
+  const models = await Promise.all(Object.values(CAR_MODELS).map((load) => load()))
+  const cars = models.map((model) => measure([buildCarMesh(model).group]))
   // The dearest of them, six times over.
   const car: Cost = {
     calls: Math.max(...cars.map((each) => each.calls)),

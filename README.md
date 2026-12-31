@@ -54,8 +54,9 @@ npm install
 npm run dev
 ```
 
-Then open the printed URL. Add `?car=mclaren-1988` for the 1988 McLaren MP4/4: turbo lag, no
-battery and no moving wings.
+Then open the printed URL and choose a car: the 2026 Ferrari, or the 1988 McLaren MP4/4 with
+turbo lag, no battery and no moving wings. The choice and each car's best lap are kept in the
+browser. `?car=ferrari-2026` or `?car=mclaren-1988` in the address skips the question.
 
 | Action                | Keyboard        | Gamepad    |
 | --------------------- | --------------- | ---------- |
@@ -68,6 +69,7 @@ battery and no moving wings.
 | Traction control, ABS | H               |            |
 | Camera                | C               |            |
 | Restart               | R               |            |
+| Change car            | V               |            |
 | Telemetry / tuning    | \` / T          |            |
 
 Gears start in automatic and both aids start on. Straight Mode opens only where the dash

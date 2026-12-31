@@ -31,7 +31,7 @@ const controls = (has: CarFeatures): string[] => [
   ]
     .filter(Boolean)
     .join('  '),
-  'H traction control and ABS.  C camera.  R restart.',
+  'H traction control and ABS.  C camera.  R restart.  V changes car.',
 ]
 
 /** Speed, m/s, at which someone has clearly found the controls. */

@@ -22,10 +22,13 @@
 
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { buildCarMesh, CAR } from './carMesh'
-import { CAR_MODELS } from './cars'
+import { buildCarMesh } from './carMesh'
+import { ferrari2026 } from './cars/ferrari2026'
+import { mclaren1988 } from './cars/mclaren1988'
 import { loft } from './shapes'
 import { approach, bodyAttitude, carMotion, rollRate, steerAngle } from './carMotion'
+
+const CAR = ferrari2026.dimensions
 
 describe('CAR dimensions', () => {
   it('is a 2026-regulation car, not an eyeballed one', () => {
@@ -54,7 +57,7 @@ describe('CAR dimensions', () => {
 })
 
 describe('buildCarMesh', () => {
-  const car = buildCarMesh()
+  const car = buildCarMesh(ferrari2026)
 
   it('gives four wheels, two of which steer', () => {
     expect(car.spinning).toHaveLength(4)
@@ -115,7 +118,7 @@ describe('buildCarMesh', () => {
 })
 
 describe('the 1988 car', () => {
-  const model = CAR_MODELS['mclaren-1988']
+  const model = mclaren1988
   const size = model.dimensions
   const car = buildCarMesh(model)
 

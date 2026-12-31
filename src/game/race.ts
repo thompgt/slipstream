@@ -47,6 +47,8 @@ export interface RaceDirector {
   update: (world: World) => void
   /** Forget a car's progress — for a reset, which is not a lap. */
   restart: (car: Car, world: World) => void
+  /** Give a car the best lap it set on an earlier visit, ms. */
+  recall: (car: Car, best: number | null) => void
   timing: (carId: number) => LapTiming | undefined
   /** Where the car was last located. Live, and mutated every step. */
   positionOf: (carId: number) => TrackPosition | undefined
@@ -178,6 +180,10 @@ export function createRaceDirector(index: TrackIndex): RaceDirector {
       state.sectorsPassed = null
       // `best` survives deliberately: a reset costs you the lap you were on, not
       // the one you already set.
+    },
+
+    recall(car, best) {
+      forCar(car).timing.best = best
     },
 
     timing: (carId) => progress.get(carId)?.timing,

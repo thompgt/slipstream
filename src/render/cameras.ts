@@ -20,9 +20,8 @@
  */
 
 import * as THREE from 'three'
-import { cameraSetup, type CameraSetup } from './cameraSetup'
+import type { CameraSetup } from './cameraSetup'
 import type { CarModel } from './carKit'
-import { ferrari2026 } from './cars/ferrari2026'
 
 export type CameraView = 'chase' | 'tcam' | 'cockpit'
 
@@ -90,8 +89,8 @@ export const CAMERA_VIEWS: readonly CameraView[] = ['chase', 'tcam', 'cockpit']
 /** @param onboard The cameras bolted to the car being watched. */
 export function rigFor(
   view: CameraView,
-  setup: CameraSetup = cameraSetup,
-  onboard: CarModel['onboard'] = ferrari2026.onboard,
+  setup: CameraSetup,
+  onboard: CarModel['onboard'],
 ): CameraRig {
   switch (view) {
     case 'chase':

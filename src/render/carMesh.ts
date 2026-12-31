@@ -11,7 +11,6 @@
 
 import * as THREE from 'three'
 import type { Bucket, CarModel, Flap, MaterialName, RimStyle } from './carKit'
-import { ferrari2026 } from './cars/ferrari2026'
 import {
   bakeOcclusion,
   contactShadow,
@@ -22,9 +21,6 @@ import {
 import type { Cockpit } from './cockpit'
 import { foil, merged, tinted } from './shapes'
 import { tyreGeometry, tyreRubber } from './tyres'
-
-/** The 2026 car's dimensions: what is built when nobody says which car. */
-export const CAR = ferrari2026.dimensions
 
 function createMaterials(road: RoadFrame, model: CarModel) {
   const lettered = model.lettering()
@@ -199,7 +195,7 @@ export interface CarMesh {
   dispose: () => void
 }
 
-export function buildCarMesh(model: CarModel = ferrari2026): CarMesh {
+export function buildCarMesh(model: CarModel): CarMesh {
   const size = model.dimensions
   const road = createRoadFrame()
   const materials = createMaterials(road, model)
