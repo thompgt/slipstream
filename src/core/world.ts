@@ -207,6 +207,8 @@ export interface Car {
   /** Counts down after a downshift that would have over-revved was refused, s. */
   shiftRefused: number
   assists: Assists
+  /** Turbo boost, 0 to 1 of its full pressure. Stays at 0 on a car without one. */
+  turboBoost: number
 
   /** Energy store, J. */
   battery: number
@@ -298,6 +300,7 @@ export function createCar(id: number, isPlayer = false): Car {
     shiftTimer: 0,
     shiftRefused: 0,
     assists: { automaticGears: true, tractionControl: false, antiLock: false },
+    turboBoost: 0,
     battery: BATTERY_CAPACITY,
     electricPower: 0,
     wings: 0,

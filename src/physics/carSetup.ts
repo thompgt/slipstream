@@ -97,6 +97,24 @@ export interface SuspensionSetup {
   trackRear: number
 }
 
+/**
+ * A turbocharger, as the driver meets it: the power arrives late.
+ *
+ * `engine.torqueCurve` is the torque at full boost. Without boost only `offBoost`
+ * of it is there, and the rest comes as the turbo spins up.
+ */
+export interface TurboSetup {
+  /** Fraction of the torque curve left with no boost at all. */
+  offBoost: number
+  /**
+   * Time constant of the boost building at the rev limiter, s. Exhaust flow drives
+   * it, so it takes proportionally longer at lower revs.
+   */
+  spoolTime: number
+  /** Time constant of the boost dying away once the driver lifts, s. */
+  releaseTime: number
+}
+
 export interface CarSetup {
   chassis: {
     /** kg */
@@ -143,10 +161,12 @@ export interface CarSetup {
     torqueCurve: TorqueCurvePoint[]
     /** Crank torque resisting rotation off-throttle, Nm. */
     engineBraking: number
+    /** Null for an engine that answers the throttle at once. */
+    turbo: TurboSetup | null
   }
 
   gearbox: {
-    /** 8 forward ratios, first to eighth. */
+    /** Forward ratios, first to top. As many as the car has. */
     ratios: number[]
     finalDrive: number
     /** Fraction of crank torque reaching the wheels. */

@@ -269,6 +269,7 @@ slipstream/
     │   ├── tyre.ts             # slip curve, load sensitivity, axle grip
     │   ├── suspension.ts       # vertical load per wheel, roll
     │   ├── gearbox.ts          # torque curve + shift logic
+    │   ├── turbo.ts            # ← boost that arrives late, for cars with a turbo
     │   ├── collision.ts        # ← barriers: push out, absorb, scrub, spin
     │   ├── collision.test.ts   # ← against a flat wall, not a circuit
     │   ├── regression.test.ts  # ← the frozen handling envelope

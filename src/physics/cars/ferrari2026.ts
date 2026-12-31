@@ -39,6 +39,8 @@ export const ferrari2026: CarSetup = {
       { rpm: 12800, torque: 290 },
     ],
     engineBraking: 45,
+    // The real one is turbocharged, but the motor covers the lag.
+    turbo: null,
   },
 
   gearbox: {
