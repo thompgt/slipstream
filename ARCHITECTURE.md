@@ -301,7 +301,7 @@ slipstream/
     │   ├── sky.ts              # gradient dome + the sun's elevation and colour
     │   ├── carMesh.ts          # ← any car, assembled: merged by material, wheels and flaps hung
     │   ├── carKit.ts           # ← what a car has to supply, and the parts cars share
-    │   ├── cars/               # ← each car's shape, livery, cockpit and cameras
+    │   ├── cars/               # ← each car's shape, livery, cockpit and cameras. ?car=<id>
     │   ├── carMotion.ts        # ← steer/spin/lean tuning. Render-side, not the car.
     │   ├── trackside.ts        # walls, fences, footpaths, lawns, braking boards
     │   ├── carShade.ts         # crevices, carbon weave and the lamps sliding over the paint

@@ -7,7 +7,7 @@
  */
 
 import { createDriver, type Driver } from './ai/driver'
-import { DEFAULT_CAR } from './core/cars'
+import { CARS, carFromAddress } from './core/cars'
 import { inputFeel } from './core/feel'
 import { createLoop } from './core/loop'
 import { BATTERY_CAPACITY, createWorld, createCar } from './core/world'
@@ -32,7 +32,7 @@ if (!debugElement) throw new Error('#debug element missing from index.html')
 
 // One id picks the car, and everything that depends on which car it is comes from
 // that id here. See `core/cars.ts`.
-const carId = DEFAULT_CAR
+const carId = carFromAddress(location.search)
 const setup = CAR_SETUPS[carId]
 
 const world = createWorld()
@@ -60,7 +60,7 @@ const renderer = createRenderer(document.body, { car: CAR_MODELS[carId], track }
 const overlay = createDebugOverlay(debugElement)
 // Tuning telemetry, not a dashboard. Backquote brings it back.
 overlay.toggle()
-const hud = createHud(document.body)
+const hud = createHud(document.body, CARS[carId].features)
 
 const degrees = (radians: number): string => `${((radians * 180) / Math.PI).toFixed(1)}°`
 

@@ -11,8 +11,6 @@ import type { CarSetup } from '../carSetup'
  *
  * Next to the 2026 car it is lighter and simpler, with less downforce and grip, no
  * battery, wings that do not move, and power that arrives late.
- *
- * Not in `CAR_SETUPS` yet: an id there needs looks to go with it.
  */
 export const mclaren1988: CarSetup = {
   chassis: {

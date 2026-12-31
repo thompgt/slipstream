@@ -4,7 +4,8 @@ A Formula 1 simulator that runs in the browser, built out in the open. You sit b
 visor of Charles Leclerc's 2026 Ferrari and drive Marina Bay at night, on a hand-written
 vehicle model.
 
-An unofficial fan project. Not affiliated with Formula 1, Ferrari or Charles Leclerc.
+An unofficial fan project. Not affiliated with Formula 1, Ferrari, McLaren,
+Charles Leclerc or the estate of Ayrton Senna.
 
 TypeScript · Vite · Three.js · custom vehicle physics · no install, static deploy.
 
@@ -53,7 +54,8 @@ npm install
 npm run dev
 ```
 
-Then open the printed URL.
+Then open the printed URL. Add `?car=mclaren-1988` for the 1988 McLaren MP4/4: turbo lag, no
+battery and no moving wings. Its cockpit is still the Ferrari's.
 
 | Action                | Keyboard        | Gamepad    |
 | --------------------- | --------------- | ---------- |
