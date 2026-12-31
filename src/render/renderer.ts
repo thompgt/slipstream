@@ -22,7 +22,7 @@ import type { TrackData } from '../track/spline'
 import type { CarModel } from './carKit'
 import { buildCarMesh } from './carMesh'
 import { cameraSetup, type CameraSetup } from './cameraSetup'
-import { approach, bodyAttitude, carMotion, wheelAngles } from './carMotion'
+import { approach, bodyAttitude, carMotion, discHeat, wheelAngles, wheelRide } from './carMotion'
 import {
   cameraPose,
   cameraUp,
@@ -295,6 +295,17 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
   // latest accelerations, which step visibly when a tyre lets go.
   let pitch = 0
   let roll = 0
+  /** Heat in the front and rear discs. */
+  const discs = [0, 0]
+  /** Where each wheel is from the middle of the car, and how high it is riding. */
+  const { frontAxle, rearAxle, frontWheel, rearWheel } = model.dimensions
+  const wheelAt = [
+    [-frontWheel, frontAxle],
+    [frontWheel, frontAxle],
+    [-rearWheel, rearAxle],
+    [rearWheel, rearAxle],
+  ] as const
+  const ride = [0, 0, 0, 0]
 
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight
@@ -380,6 +391,27 @@ export function createRenderer(canvasParent: HTMLElement, options: RendererOptio
         pitch = approach(pitch, attitude.pitch, carMotion.attitudeStiffness, dt)
         roll = approach(roll, attitude.roll, carMotion.attitudeStiffness, dt)
         carMesh.body.rotation.set(pitch, 0, roll)
+        if (track && lapIndex) {
+          const here = track.samples[onTrack.sampleIndex]
+          const turned = heading - onTrack.heading
+          wheelAt.forEach(([out, ahead], i) => {
+            const lateral =
+              onTrack.lateralOffset + out * Math.cos(turned) + ahead * Math.sin(turned)
+            const kerbed = lateral < 0 ? here?.kerbLeft : here?.kerbRight
+            const target = wheelRide(
+              kerbed ? Math.abs(lateral) - onTrack.width : 0,
+              onTrack.distanceAlong + ahead + out * 3,
+              telemetry.speed,
+            )
+            // A kerb begins between two samples; a wheel does not jump onto it.
+            ride[i] = approach(ride[i]!, target, 45, dt)
+          })
+        }
+        carMesh.setRide(ride)
+        // The rears do less of the work, and the hybrid takes some of that.
+        discs[0] = discHeat(discs[0]!, player.input.brake, telemetry.speed, dt)
+        discs[1] = discHeat(discs[1]!, player.input.brake * 0.6, telemetry.speed, dt)
+        carMesh.setBrakes(discs[0], discs[1])
         carMesh.cockpit.update(player, dt)
         carMesh.setWings(player.wings)
         carMesh.setRainLight(player.electricPower < -1000 && elapsed % 0.25 < 0.14 ? 1 : 0)

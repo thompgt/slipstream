@@ -26,7 +26,15 @@ import { buildCarMesh } from './carMesh'
 import { ferrari2026 } from './cars/ferrari2026'
 import { mclaren1988 } from './cars/mclaren1988'
 import { loft } from './shapes'
-import { approach, bodyAttitude, carMotion, rollRate, steerAngle } from './carMotion'
+import {
+  approach,
+  bodyAttitude,
+  carMotion,
+  discHeat,
+  rollRate,
+  steerAngle,
+  wheelRide,
+} from './carMotion'
 
 const CAR = ferrari2026.dimensions
 
@@ -290,6 +298,68 @@ describe('wheels', () => {
     const front = rollRate(50, CAR.frontTyreRadius, 0.016)
     const rear = rollRate(50, CAR.rearTyreRadius, 0.016)
     expect(front).toBeGreaterThan(rear)
+  })
+})
+
+describe('suspension', () => {
+  for (const model of [ferrari2026, mclaren1988]) {
+    it(`keeps the arms of the ${model.dimensions.length}m car on its wheels as the body leans`, () => {
+      const car = buildCarMesh(model)
+      const rest = car.steering.map((wheel) => wheel.position.clone())
+      const heights = [0.05, 0, 0.02, 0.01]
+      car.body.rotation.set(0.03, 0, -0.02)
+      car.setRide(heights)
+      car.group.updateMatrixWorld(true)
+      car.steering.forEach((wheel, i) => {
+        // The end of an arm, moved as the shader moves it, lands where the wheel is.
+        const end = rest[i]!.clone().add(car.road.travel.value[i]!)
+        car.body.localToWorld(end)
+        expect(end.distanceTo(wheel.position)).toBeLessThan(1e-6)
+        expect(wheel.position.y).toBeCloseTo(rest[i]!.y + heights[i]!, 6)
+      })
+    })
+
+    it(`hangs arms from all four corners of the ${model.dimensions.length}m car`, () => {
+      const carbon = buildCarMesh(model).body.children.find(({ name }) => name === 'carbon')
+      const { geometry } = carbon as THREE.Mesh
+      const [hang, position] = [geometry.getAttribute('hang'), geometry.getAttribute('position')]
+      const ends = new Set<number>()
+      for (let i = 0; i < hang.count; i++) {
+        if (hang.getY(i) < 0.99) continue
+        const corner = hang.getX(i)
+        ends.add(corner)
+        // Left and right, front and rear, in the order the wheels are in.
+        expect(position.getX(i) > 0).toBe(corner % 2 === 1)
+        expect(position.getZ(i) > 0).toBe(corner < 2)
+      }
+      expect(ends.size).toBe(4)
+    })
+  }
+
+  it('lifts a wheel over a kerb and not over the road', () => {
+    expect(wheelRide(-1, 40, 0)).toBe(0)
+    expect(wheelRide(0.6, 40, 0)).toBeCloseTo(carMotion.kerbRise, 6)
+    // Never into the road, whatever the ripple is doing.
+    for (let along = 0; along < 20; along += 0.1) {
+      expect(wheelRide(-1, along, 90)).toBeGreaterThanOrEqual(0)
+    }
+  })
+})
+
+describe('brake discs', () => {
+  const after = (seconds: number, heat: number, brake: number, speed: number): number => {
+    for (let t = 0; t < seconds; t += 1 / 60) heat = discHeat(heat, brake, speed, 1 / 60)
+    return heat
+  }
+
+  it('glow after a big stop and are dark again by the end of a straight', () => {
+    const hot = after(1.5, 0, 1, 70)
+    expect(hot).toBeGreaterThan(0.6)
+    expect(after(8, hot, 0, 80)).toBeLessThan(0.05)
+  })
+
+  it('stay cold when the car is standing on its brakes', () => {
+    expect(after(5, 0, 1, 0)).toBe(0)
   })
 })
 

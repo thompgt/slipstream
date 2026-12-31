@@ -55,10 +55,11 @@ const RADIAL = 32
  * which is also why this is exported: winding is worth checking against a shell
  * whose axis is known, rather than against merged bodywork made of four parts
  * that each have a different one.
+ *
+ * @param ring Corners round each section. Fewer will do for something the size of a hand.
  */
-export function loft(sections: Section[]): THREE.BufferGeometry {
+export function loft(sections: Section[], ring = RADIAL): THREE.BufferGeometry {
   const count = sections.length
-  const ring = RADIAL
   // One extra column repeating the seam, so the u coordinate can run 0..1
   // without the last quad mapping backwards across the whole texture.
   const columns = ring + 1
@@ -348,6 +349,28 @@ export function foil(stations: Station[], thickness = 0.09, camber = 0.09): THRE
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
+}
+
+/** Stations put between the ones given, on a curve through them: a wing without facets. */
+export function fair(stations: Station[]): Station[] {
+  return stations.flatMap((b, i) => {
+    const c = stations[i + 1]
+    if (!c) return [b]
+    const a = stations[i - 1] ?? b
+    const d = stations[i + 2] ?? c
+    const between = (get: (s: Station) => number): number =>
+      (9 * (get(b) + get(c)) - get(a) - get(d)) / 16
+    return [
+      b,
+      {
+        x: (b.x + c.x) / 2,
+        y: between((s) => s.y),
+        z: between((s) => s.z),
+        chord: between((s) => s.chord),
+        angle: between((s) => s.angle),
+      },
+    ]
+  })
 }
 
 /** Half a wing's stations, from the middle out, completed to the other side. */

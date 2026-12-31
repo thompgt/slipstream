@@ -14,6 +14,7 @@ import { CARS } from '../../core/cars'
 import type { CameraRig } from '../cameras'
 import { paintTexture } from '../canvas'
 import {
+  hung,
   label,
   LETTERING,
   mouth,
@@ -29,8 +30,10 @@ import { random } from '../random'
 import {
   blade,
   cutout,
+  fair,
   foil,
   loft,
+  merged,
   mirrored,
   plate,
   smooth,
@@ -342,19 +345,22 @@ function buildBodywork(bucket: Bucket): void {
   bucket.paint.push(loft(smooth(CELL, 3)), sharkFin())
   both('paint', loft(smooth(COCKPIT_SIDE)))
   both('paint', loft(smooth(SIDEPOD)))
-  bucket.carbon.push(loft(smooth(FLOOR, 3)))
+  bucket.carbon.push(loft(smooth(FLOOR, 2)))
 
   both('shadowed', mouth(0.342, 0.515, 0.135, 0.385, 0.525))
   bucket.shadowed.push(mouth(-0.308, 0, 0.092, 0.755, 0.885))
   // Cockpit lining, and the headrest that wraps round behind the helmet.
   both(
     'shadowed',
-    loft([
-      { z: 0.77, centreX: 0.2, halfWidth: 0.008, bottom: 0.3, top: 0.6, squareness: 8 },
-      { z: 0.45, centreX: 0.255, halfWidth: 0.008, bottom: 0.3, top: 0.613, squareness: 8 },
-      { z: 0.05, centreX: 0.26, halfWidth: 0.008, bottom: 0.3, top: 0.635, squareness: 8 },
-      { z: -0.3, centreX: 0.215, halfWidth: 0.008, bottom: 0.3, top: 0.65, squareness: 8 },
-    ]),
+    loft(
+      [
+        { z: 0.77, centreX: 0.2, halfWidth: 0.008, bottom: 0.3, top: 0.6, squareness: 8 },
+        { z: 0.45, centreX: 0.255, halfWidth: 0.008, bottom: 0.3, top: 0.613, squareness: 8 },
+        { z: 0.05, centreX: 0.26, halfWidth: 0.008, bottom: 0.3, top: 0.635, squareness: 8 },
+        { z: -0.3, centreX: 0.215, halfWidth: 0.008, bottom: 0.3, top: 0.65, squareness: 8 },
+      ],
+      12,
+    ),
   )
   bucket.shadowed.push(plate(0.52, 0.02, 1.05, [0, 0.35, 0.22]))
   bucket.shadowed.push(plate(0.5, 0.26, 0.05, [0, 0.49, 0.735]))
@@ -368,7 +374,7 @@ function buildBodywork(bucket: Bucket): void {
       [-0.215, 0.645, 0.2],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   )
-  bucket.shadowed.push(new THREE.TubeGeometry(rest, 28, 0.048, 8, false))
+  bucket.shadowed.push(new THREE.TubeGeometry(rest, 20, 0.048, 6, false))
 
   // The floor's raised outer edge, and the little wing that runs above it.
   both(
@@ -427,34 +433,40 @@ function buildHalo(bucket: Bucket): void {
       [-0.3, 0.66, -0.42],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)),
   )
-  bucket.carbon.push(new THREE.TubeGeometry(hoop, 56, 0.026, 10, false))
+  bucket.carbon.push(new THREE.TubeGeometry(hoop, 44, 0.026, 8, false))
 }
 
 /** Front wing, middle to tip: high under the nose, dropping, then swept back. */
-const FRONT_MAIN = symmetric([
-  station(0, 0.135, 2.8, 0.25, 0.02),
-  station(0.16, 0.13, 2.8, 0.26, 0.03),
-  station(0.34, 0.098, 2.785, 0.29, 0.07),
-  station(0.6, 0.084, 2.745, 0.28, 0.1),
-  station(0.8, 0.09, 2.69, 0.25, 0.12),
-  station(0.893, 0.102, 2.65, 0.22, 0.12),
-])
+const FRONT_MAIN = symmetric(
+  fair([
+    station(0, 0.135, 2.8, 0.25, 0.02),
+    station(0.16, 0.13, 2.8, 0.26, 0.03),
+    station(0.34, 0.098, 2.785, 0.29, 0.07),
+    station(0.6, 0.084, 2.745, 0.28, 0.1),
+    station(0.8, 0.09, 2.69, 0.25, 0.12),
+    station(0.893, 0.102, 2.65, 0.22, 0.12),
+  ]),
+)
 /** Its two flaps, from the hinge. The inner end is a curl off the nose. */
 const FRONT_HINGE: [number, number, number] = [0, 0.172, 2.51]
 const FRONT_FLAPS = [
-  symmetric([
-    station(0, -0.005, 0.02, 0.1, 0.2),
-    station(0.14, -0.005, 0.02, 0.12, 0.26),
-    station(0.36, -0.025, 0, 0.17, 0.42),
-    station(0.65, -0.03, -0.04, 0.17, 0.44),
-    station(0.885, -0.012, -0.1, 0.13, 0.36),
-  ]),
-  symmetric([
-    station(0.16, 0.036, -0.1, 0.07, 0.3),
-    station(0.36, 0.068, -0.165, 0.13, 0.68),
-    station(0.65, 0.066, -0.205, 0.13, 0.7),
-    station(0.885, 0.045, -0.225, 0.1, 0.52),
-  ]),
+  symmetric(
+    fair([
+      station(0, -0.005, 0.02, 0.1, 0.2),
+      station(0.14, -0.005, 0.02, 0.12, 0.26),
+      station(0.36, -0.025, 0, 0.17, 0.42),
+      station(0.65, -0.03, -0.04, 0.17, 0.44),
+      station(0.885, -0.012, -0.1, 0.13, 0.36),
+    ]),
+  ),
+  symmetric(
+    fair([
+      station(0.16, 0.036, -0.1, 0.07, 0.3),
+      station(0.36, 0.068, -0.165, 0.13, 0.68),
+      station(0.65, 0.066, -0.205, 0.13, 0.7),
+      station(0.885, 0.045, -0.225, 0.1, 0.52),
+    ]),
+  ),
 ]
 
 /** Rear wing: the main plane dips in the middle, where the air is cleanest. */
@@ -515,28 +527,33 @@ function buildSuspension(bucket: Bucket): void {
     { z: CAR.frontAxle, x: CAR.frontWheel, inner: 0.15, upper: 0.46, lower: 0.2, rod: 0.24 },
     { z: CAR.rearAxle, x: CAR.rearWheel, inner: 0.1, upper: 0.35, lower: 0.16, rod: 0.3 },
   ]
-  for (const { z, x, inner, upper, lower, rod } of corners) {
+  for (const [axle, { z, x, inner, upper, lower, rod }] of corners.entries()) {
     for (const side of [-1, 1]) {
       const hub = side * (x - 0.1)
+      const hang = (part: THREE.BufferGeometry): THREE.BufferGeometry =>
+        hung(part, axle * 2 + (side > 0 ? 1 : 0), inner, x - 0.1)
       for (const spread of [0.26, -0.22]) {
         bucket.carbon.push(
-          blade([side * inner, upper, z + spread], [hub, 0.44, z], 0.055),
-          blade([side * inner, lower, z + spread], [hub, 0.19, z], 0.06),
+          hang(blade([side * inner, upper, z + spread], [hub, 0.44, z], 0.055)),
+          hang(blade([side * inner, lower, z + spread], [hub, 0.19, z], 0.06)),
         )
       }
       bucket.carbon.push(
-        blade([side * inner, rod, z - 0.13], [hub, rod, z - 0.11], 0.045),
-        blade([side * inner, upper - 0.02, z], [hub, 0.2, z], 0.032, 0.022),
-        strut([hub, 0.19, z], [hub, 0.44, z], 0.03),
+        hang(blade([side * inner, rod, z - 0.13], [hub, rod, z - 0.11], 0.045)),
+        hang(blade([side * inner, upper - 0.02, z], [hub, 0.2, z], 0.032, 0.022)),
+        hang(strut([hub, 0.19, z], [hub, 0.44, z], 0.03)),
       )
       // The brake drum's duct, a scoop on the inside of the wheel.
-      const scoop = loft([
-        { z: z + 0.2, centreX: hub, halfWidth: 0.035, bottom: 0.27, top: 0.46, squareness: 5 },
-        { z: z + 0.02, centreX: hub, halfWidth: 0.045, bottom: 0.2, top: 0.47, squareness: 4 },
-        { z: z - 0.14, centreX: hub, halfWidth: 0.03, bottom: 0.24, top: 0.42, squareness: 4 },
-      ])
-      bucket.carbon.push(scoop)
-      bucket.shadowed.push(mouth(z + 0.2, hub, 0.026, 0.285, 0.445))
+      const scoop = loft(
+        [
+          { z: z + 0.2, centreX: hub, halfWidth: 0.035, bottom: 0.27, top: 0.46, squareness: 5 },
+          { z: z + 0.02, centreX: hub, halfWidth: 0.045, bottom: 0.2, top: 0.47, squareness: 4 },
+          { z: z - 0.14, centreX: hub, halfWidth: 0.03, bottom: 0.24, top: 0.42, squareness: 4 },
+        ],
+        20,
+      )
+      bucket.carbon.push(hang(scoop))
+      bucket.shadowed.push(hang(mouth(z + 0.2, hub, 0.026, 0.285, 0.445)))
     }
   }
 }
@@ -648,7 +665,12 @@ export const ferrari2026: CarModel = {
     { hinge: FRONT_HINGE, elements: FRONT_FLAPS, travel: FRONT_FLAP_TRAVEL },
     { hinge: REAR_HINGE, elements: REAR_FLAPS, travel: REAR_FLAP_TRAVEL },
   ],
-  rainLight: () => plate(0.07, 0.09, 0.03, [0, 0.255, -2.41]),
+  // One behind the gearbox, and since 2026 one down the back edge of each endplate.
+  rainLight: () =>
+    merged([
+      plate(0.07, 0.09, 0.03, [0, 0.255, -2.41]),
+      ...[-1, 1].map((side) => plate(0.018, 0.17, 0.012, [side * 0.503, 0.79, -2.532])),
+    ]),
   screen: null,
   pillar: () => strut([0, 0.6, 0.8], [0, 0.85, 0.645], 0.017),
   cockpit: buildCockpit,

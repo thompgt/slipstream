@@ -44,6 +44,16 @@ export const carMotion = {
    * leaning after the corner reads as a boat.
    */
   attitudeStiffness: 11,
+
+  /** Highest a kerb lifts a wheel, m, and how far its ribs shake it. */
+  kerbRise: 0.05,
+  kerbRib: 0.006,
+  /** How far an ordinary street shakes a wheel at speed, m. */
+  roadShake: 0.0035,
+
+  /** How fast a disc heats under full braking at 80 m/s, and cools at that speed, 1/s. */
+  discHeating: 1.2,
+  discCooling: 0.55,
 } as const
 
 export interface Attitude {
@@ -100,6 +110,38 @@ export const rollRate = (speed: number, radius: number, dt: number): number => (
  */
 export const approach = (current: number, target: number, stiffness: number, dt: number): number =>
   current + (target - current) * (1 - Math.exp(-stiffness * dt))
+
+/**
+ * How high a wheel rides above flat road, m.
+ *
+ * Drawing only: the physics runs on a flat road and feels a kerb as lost grip. But a
+ * wheel that goes through a kerb instead of over it is the first thing a close camera sees.
+ *
+ * @param over Metres the wheel is past the white line, onto a kerb. Negative or zero is road.
+ * @param along Metres the wheel has travelled, which is what sets the shake.
+ */
+export function wheelRide(over: number, along: number, speed: number): number {
+  const kerb = Math.min(Math.max(over / 0.25, 0), 1)
+  const pace = Math.min(Math.abs(speed) / 60, 1)
+  const road = 0.6 * Math.sin(along * 1.7) + 0.4 * Math.sin(along * 4.3 + 1)
+  return (
+    kerb * (carMotion.kerbRise + carMotion.kerbRib * Math.sin(along * 11) * pace) +
+    Math.max(road, 0) * carMotion.roadShake * pace
+  )
+}
+
+/**
+ * Heat in a brake disc, 0 cold to 1 glowing its brightest, after `dt` more seconds.
+ *
+ * An estimate for the picture. The physics has no brake temperature; this goes by what
+ * heats a real one, which is how hard it is pressed times how fast it is turning.
+ */
+export function discHeat(heat: number, brake: number, speed: number, dt: number): number {
+  const pace = Math.min(Math.abs(speed) / 80, 1.2)
+  const gained = brake * pace * carMotion.discHeating * (1 - heat)
+  const lost = heat * carMotion.discCooling * (0.3 + 0.7 * pace)
+  return Math.min(Math.max(heat + (gained - lost) * dt, 0), 1)
+}
 
 /**
  * Steering and spin for one frame, as the renderer needs them.

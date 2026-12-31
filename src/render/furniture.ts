@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MARINA_BAY_CORNERS } from '../track/circuits/marinaBay'
 import type { TrackData } from '../track/spline'
+import { paintTexture } from './canvas'
 import { roadLight } from './floodlit'
 import { dressed, painted, standing, type Rgb, type Standing } from './people'
 import { sampleAt } from './paint'
@@ -64,6 +65,23 @@ function softBlock(): THREE.BufferGeometry {
   return mergeGeometries([dressed(front, white, { part: 1 }), dressed(strap, [0.02, 0.02, 0.025])])
 }
 
+/** The face of a light panel: diodes on a black board, each a hot dot in its own glow. */
+const diodeTexture = (): THREE.CanvasTexture | null =>
+  paintTexture(448, 320, (g) => {
+    g.fillStyle = '#040605'
+    g.fillRect(0, 0, 448, 320)
+    for (let y = 10; y < 320; y += 20) {
+      for (let x = 10; x < 448; x += 20) {
+        const dot = g.createRadialGradient(x, y, 1, x, y, 10)
+        dot.addColorStop(0, '#ffffff')
+        dot.addColorStop(0.45, '#d0d0d0')
+        dot.addColorStop(1, 'rgba(40,40,40,0)')
+        g.fillStyle = dot
+        g.fillRect(x - 10, y - 10, 20, 20)
+      }
+    }
+  })
+
 /** Metres from the line, along the wall, of every light panel. */
 const PANELS = [
   60, 236, 380, 505, 690, 860, 1010, 1190, 1400, 1560, 1700, 1880, 2090, 2300, 2500, 2700, 2930,
@@ -116,12 +134,10 @@ export function buildFurniture(track: TrackData): THREE.Object3D[] {
       put(new THREE.BoxGeometry(0.07, 2, 0.07).translate(lateral, 1.4, 0.1)),
       put(new THREE.BoxGeometry(1.06, 0.05, 0.36).translate(lateral, 2.75, -0.12)),
     )
-    // Rows of diodes, not a sheet of light.
-    for (let row = 0; row < 5; row++) {
-      faces.push(
-        put(new THREE.BoxGeometry(0.86, 0.045, 0.02).translate(lateral, 2.1 + row * 0.125, -0.075)),
-      )
-    }
+    // Facing the cars that are coming.
+    faces.push(
+      put(new THREE.PlaneGeometry(0.92, 0.66).rotateY(Math.PI).translate(lateral, 2.35, -0.075)),
+    )
     for (const step of i % 2 ? [1.1] : [0.9, 2.1]) {
       const [x, z] = offsetPoint(s, wallAt(s, side) + side * 1.15)
       marshals.push({
@@ -140,8 +156,9 @@ export function buildFurniture(track: TrackData): THREE.Object3D[] {
     new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.6 }),
   )
   cases.name = 'lightPanels'
-  const green = new THREE.MeshBasicMaterial({ color: 0x18d060 })
-  green.color.multiplyScalar(1.5)
+  const green = new THREE.MeshBasicMaterial({ map: diodeTexture(), color: 0x18d060 })
+  // Bright enough to spill: the face is mostly the dark between the diodes.
+  green.color.multiplyScalar(5)
   const diodes = new THREE.Mesh(mergeGeometries(faces), green)
   diodes.name = 'lightPanelFaces'
 
